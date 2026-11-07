@@ -86,6 +86,9 @@ Tunable numbers belong in server files, the same for every player, never in `loc
 ## Test tools
 The Testing tab in settings opens floating windows that stay open while playing (`testWindows.js`): Spawn, Config values, Players and lives, Set up a scene, How often things appear. Spacing for parked cars and animals is a browser setting; the find, gun, tap and machine rates are overrides. Everyone may use them for now; `testToolsAllowed` in `testTools.js` is the one gate to change when they become admin only. Overrides sit on top of `gameConfig.js`: a shared world keeps them on the server (`overrides` table, `Room.retune`, sent in `welcome`) and tells everyone, and the sandbox and practice world keep them with their saves. The browser writes them on to `GAME`, so anything read once at load, such as `saveEverySeconds`, waits for a refresh. The server has one `GAME` for many worlds, so it uses `this.game` and must never write to `GAME`.
 
+## Agents
+`agents.js` (pure, tested) is computer-run people: `newAgent` records and a behaviour with `start(now, world)` and `step(dt, now, world)` that return events, so a new behaviour can reuse the rest. `Duel` is the only one: part, chase, stand and shoot, swap. `agentsView.js` runs one, draws the agents with a `PeopleView` fed by `asPeople()`, traces each round (`traceRound`) and hands what it meets to hooks in `main.js` (`agentHooks`): animals, buildings, the player's car and the player, the same results as the player's own shots. Numbers are `GAME.agents.duel`. They're only in this browser, and the sound of their guns falls off with distance (`engine.effect(name, volume)`). They start with the map when `settings.agentsAtStart`, and their window is `agents` in `testWindows.js`.
+
 ## Gunfire at cars
 A shot that lands on a car sends its id with the `shot` message (`carsToShoot` in `main.js`, two circles along each car). The server checks range and aim (`shotCar` in `room.mjs`) and applies `carShot` in `worldOps.js`, the one formula: condition down by `GAME.shots.carPerDamage` times the gun's damage, a blast on the shot after 0 (`wreck`, `carBlown`, riders killed with how `burned`), and a rider hit with chance `riders × riderChance`, at most certain. A rider who is hit gets the usual `injured` shot and `down`. Shared worlds only; the sandbox has no other cars.
 
@@ -138,6 +141,7 @@ The header, nav screen and tab title show the current town (`refreshTown`: a bil
 - `public/js/musicConfig.js`: every soundtrack mood and song. `public/js/music.js`: what should sound. Pure, tested. `public/js/musicPlayer.js`: plays and crossfades them.
 - `public/js/keyList.js`: the K list, one for the car and one for on foot. Pure, tested. Change it when a key changes.
 - `public/js/sayingsConfig.js`: everything the game says, several ways for the common ones; `public/js/sayings.js` takes turns through them. Pure, tested. A `say` in the config is a key there or plain text. New common messages go there rather than in code.
+- `public/js/agents.js`, `public/js/agentsView.js`: computer-run people near the player. See Agents.
 - `public/js/testTools.js`: overrides and the spawn list, pure, tested. `public/js/testWindows.js`: the Testing tab's windows.
 - `public/js/gameConfig.js`: every survival number. `public/js/vitals.js`: the person's needs. Pure, tested.
 - `public/js/buildings.js`: what a building is, its floors and the saved record. Pure, tested.

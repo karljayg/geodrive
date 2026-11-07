@@ -205,6 +205,29 @@ till: ['Cash', 'Bundle of cash'], produceStand: ['Apple', 'Banana', 'Orange', 'G
   // A car takes carPerDamage of its condition for each point of the gun's damage, so a handgun takes 20 shots and a sniper 4. At 0 the next shot blows it up and everyone inside dies in the fire.
   // Each shot hits someone inside with a chance of riderChance for each person there, so with four inside every shot hits one of them. carSlack: how far from the aim the car's middle can be, as it is long.
   shots: { hearMetres: 100, bodyRadius: 0.9, bodyHeight: 1.9, aimSlack: 4, rangeSlack: 8, carPerDamage: 5, riderChance: 0.25, carSlack: 3, carHeight: 1.5 },
+  // Computer-run people, for watching how things look (agents.js). Not shared: each browser runs its own. duel is two who take turns to chase each other
+  // and then stand and shoot it out near the player, with unlimited rounds. Metres, metres a second, seconds and ms; ...Least and ...Most are a random range.
+  // arenaOffset: they fight this far off to one side of the player, so the player isn't between them. leash: how far from there they keep.
+  // holdFireWithin: a shooter with the player this near the line to the target holds fire and steps aside; strays still fly. 0 turns that off. catchUpBeyond: they run back. teleportBeyond: they reappear around the player (driving off, a teleport).
+  // closeIn: the hunter stops to shoot this near. accuracy multiplies the gun's own hit chance, chaseAccuracy for shots on the run.
+  // A miss flies missDegrees off and on for strayMetres past its target, into whatever it meets first: an animal, a building, or the player.
+  // invulnerable 1 means a hit is only counted; 0 takes health as a person's wound would and they're down for downSeconds. Weapons are any of `weapons`, a new one each round.
+  agents: {
+    duel: {
+      arenaOffset: 22, holdFireWithin: 3, spawnLeast: 8, spawnMost: 16, leash: 30, catchUpBeyond: 70, teleportBeyond: 180,
+      walkSpeed: 1.4, runSpeed: 3.8, huntSpeed: 5.6, catchUpSpeed: 7.5,
+      partLeast: 2, partMost: 4, chaseLeast: 6, chaseMost: 12, confrontLeast: 5, confrontMost: 9,
+      closeIn: 16, potshotEveryMs: 1500, chaseAccuracy: 0.5, accuracy: 0.8,
+      burstAutoLeast: 3, burstAutoMost: 7, burstSingleLeast: 1, burstSingleMost: 3, pauseLeastMs: 500, pauseMostMs: 1300, leastIntervalMs: 90, reloadMs: 1600,
+      missDegreesLeast: 1.5, missDegreesMost: 7, strayMetres: 60,
+      invulnerable: 1, downSeconds: 5, soundWithin: 250,
+      weapons: ['handgun', 'handgun45', 'revolver', 'smg', 'shotgun', 'huntingRifle', 'ar15', 'sniper'],
+      people: [
+        { name: 'Red', figure: 'male', colours: { skin: '#c68642', jacket: '#c62828', jeans: '#2b2f3a', shoes: '#1b1b1b', hair: '#2a1a10' } },
+        { name: 'Blue', figure: 'female', colours: { skin: '#e0ac69', jacket: '#1e5bd8', jeans: '#3b3f4a', shoes: '#f2f2f2', hair: '#d9b25a' } },
+      ],
+    },
+  },
   // Fire. A wreck burns for carFireHours, then is a charred shell. A building smokes once it has taken smokeShots of damage (a handgun round is 1, a sniper's 5),
   // and burns at fireShots, or on its own after smokeToFireHours of smoke. It burns for buildingFireHours and is a charred mess after that, for good.
   burning: { carFireHours: 2, smokeShots: 15, fireShots: 35, smokeToFireHours: 1, buildingFireHours: 8, shownWithin: 1500, mostBurning: 4 },

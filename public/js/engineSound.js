@@ -280,7 +280,7 @@ export class EngineAudio {
 
   // A recording of its own. An automatic gun keeps the burst that is already playing.
   // One asked for before the file has decoded waits for it, rather than playing the stand-in first.
-  playClip(name) {
+  playClip(name, volume = 1) {
     const spec = this.recorded(name);
     if (!spec || !this.ctx) return false;
     const voice = this.ensureClip(name);
@@ -292,7 +292,7 @@ export class EngineAudio {
     if (spec.hold && voice.playing) return true;
     const source = this.ctx.createBufferSource(), gain = this.ctx.createGain();
     source.buffer = voice.buffer;
-    gain.gain.value = spec.gain;
+    gain.gain.value = spec.gain * volume;
     source.connect(gain).connect(this.fxBus);
     voice.playing = true;
     source.onended = () => { voice.playing = false; source.disconnect(); gain.disconnect(); };
@@ -301,18 +301,26 @@ export class EngineAudio {
   }
 
   // The sound of doing something (sounds.js), playing at once. Nearly always follows a key press or click, so audio is allowed to start.
-  effect(name) {
+  // volume below 1 is something further off, such as an agent's gun (agentsView.js).
+  effect(name, volume = 1) {
     this.start();
     if (!this.ctx) return;
-    if (this.recorded(name) && this.playClip(name)) return;
+    if (this.recorded(name) && this.playClip(name, volume)) return;
     if (GUN_CLIPS[name]) name = 'gunshot';
     const takes = this.baked.get(SOUNDS[name] ? name : 'ack');
     if (!takes) return play(this.ctx, this.fxBus, name);
     const source = this.ctx.createBufferSource();
     source.buffer = takes[Math.floor(Math.random() * takes.length)];
     source.playbackRate.value = 0.96 + Math.random() * 0.08;
-    source.onended = () => source.disconnect();
-    source.connect(this.fxBus);
+    if (volume < 1) {
+      const gain = this.ctx.createGain();
+      gain.gain.value = volume;
+      source.onended = () => { source.disconnect(); gain.disconnect(); };
+      source.connect(gain).connect(this.fxBus);
+    } else {
+      source.onended = () => source.disconnect();
+      source.connect(this.fxBus);
+    }
     source.start();
   }
 

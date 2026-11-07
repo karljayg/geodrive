@@ -65,24 +65,30 @@ export class TestWindows {
   // One of each. Asking again brings it forward.
   show(name) {
     const known = this.open.get(name);
-    if (known) { this.raise(name); return known.box.querySelector('input')?.focus(); }
-    const { title, body, refresh, wide } = this[name]();
-    const box = make('div', { className: `testWin${wide ? ' wide' : ''}`, role: 'dialog', ariaLabel: title });
-    box.style.top = `${70 + this.opened * 26}px`;
-    box.style.right = `${16 + this.opened * 26}px`;
-    this.opened = (this.opened + 1) % 5;
-    const head = make('div', { className: 'testHead' }, title, button('×', () => this.close(name)));
+    if (known) { this.raise(name); return known.box.classList.contains('side') ? known.box.classList.remove('min') : known.box.querySelector('input')?.focus(); }
+    const { title, body, refresh, wide, side, every } = this[name]();
+    const box = make('div', { className: `testWin${wide ? ' wide' : ''}${side ? ' side' : ''}`, role: 'dialog', ariaLabel: title });
+    if (!side) {
+      box.style.top = `${70 + this.opened * 26}px`;
+      box.style.right = `${16 + this.opened * 26}px`;
+      this.opened = (this.opened + 1) % 5;
+    }
+    const shrink = button('–', () => { box.classList.toggle('min'); shrink.textContent = box.classList.contains('min') ? '▢' : '–'; });
+    shrink.title = 'Minimise';
+    const head = make('div', { className: 'testHead' }, title, make('span', { className: 'testHeadButtons' }, shrink, button('×', () => this.close(name))));
     box.append(head, ...body);
     this.drag(head, box);
     box.addEventListener('pointerdown', () => this.raise(name));
     document.body.append(box);
-    this.open.set(name, { box, refresh });
+    const timer = every ? setInterval(() => refresh?.(), every) : 0; // a window that follows something moving
+    this.open.set(name, { box, refresh, timer });
     this.raise(name);
     refresh?.();
-    box.querySelector('input')?.focus();
+    if (!side) box.querySelector('input')?.focus(); // a side window opens on its own, and mustn't take the game's keys
   }
 
   close(name) {
+    clearInterval(this.open.get(name)?.timer);
     this.open.get(name)?.box.remove();
     this.open.delete(name);
     if (this.front === name) this.front = [...this.open.keys()].at(-1) ?? null;
@@ -283,6 +289,32 @@ export class TestWindows {
       refresh();
     });
     return { title: 'How often', wide: true, refresh, body: [status, make('div', { className: 'scroll' }, ...blocks, reset)] };
+  }
+
+  // The agents (agentsView.js): who's doing what, buttons, and a log of every shot and turn, newest at the bottom.
+  agents() {
+    const status = make('div', { className: 'agentStatus' }), log = make('div', { className: 'agentLog' }), atStart = make('input', { type: 'checkbox' });
+    let shownUpTo = 0, view = null;
+    atStart.checked = this.calls.agentsAtStart();
+    atStart.addEventListener('change', () => { this.calls.setAgentsAtStart(atStart.checked); atStart.blur(); });
+    const pause = button('Pause', () => { if (view) { view.paused = !view.paused; refresh(); } });
+    const refresh = () => {
+      const now = this.calls.agentsView();
+      if (now !== view) { view = now; shownUpTo = 0; log.replaceChildren(); }
+      pause.textContent = view?.paused ? 'Resume' : 'Pause';
+      const rows = view?.status() ?? [];
+      status.replaceChildren(make('div', { textContent: view?.agents?.length ? `Phase: ${view.phase}${view.paused ? ' (paused)' : ''}` : 'No agents. Press Start.' }),
+        ...rows.map(({ name, colour, text }) => make('div', {}, make('b', { textContent: `${name} `, style: `color:${colour}` }), text)));
+      const fresh = (view?.lines ?? []).filter((line) => line.n > shownUpTo);
+      if (!fresh.length) return;
+      const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
+      for (const line of fresh) log.append(make('div', { className: `l ${line.kind}`, textContent: `${line.at.toFixed(1).padStart(6)}  ${line.text}` }));
+      shownUpTo = fresh.at(-1).n;
+      while (log.childElementCount > 400) log.firstChild.remove();
+      if (atBottom) log.scrollTop = log.scrollHeight;
+    };
+    const controls = row(button('Start', () => { this.calls.startAgents(); refresh(); }, 'primary'), pause, button('Remove', () => { this.calls.stopAgents(); refresh(); }), button('Clear log', () => log.replaceChildren()));
+    return { title: 'Agents', side: true, every: 250, refresh, body: [controls, make('label', {}, atStart, ' Start them when the game loads'), status, log] };
   }
 
   async commitAppear(spec, value, status) {

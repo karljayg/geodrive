@@ -2,7 +2,9 @@ import { BUILDING_KEY } from './footActions.js';
 import { parcelParts } from './drops.js';
 import { TestWindows } from './testWindows.js';
 import { rescueCar } from './worldCars.js';
-import { spawnSpots } from './testTools.js';
+import { spawnSpots, testToolsAllowed } from './testTools.js';
+import { AgentsView } from './agentsView.js';
+import { shotWound } from './worldOps.js';
 import { GAME } from './gameConfig.js';
 import { keyListHtml } from './keyList.js';
 import { say } from './sayings.js';
@@ -775,6 +777,7 @@ function frame(t) {
   syncFires(performance.now());
   drawGlows(performance.now());
   if (!debug.hold && !dialogOpen && !paused) tickAnimals(foot ? foot.where() : pos, dt, t);
+  if (agentsView && !debug.hold && !dialogOpen && !paused) agentsView.tick(dt, performance.now());
   if (map && !foot && !debug.hold && !dialogOpen && !paused) {
     const driveBegan = performance.now();
     if (el('hornButton').disabled !== !!riding) el('hornButton').disabled = !!riding;
@@ -1011,10 +1014,16 @@ function flashScreen(kind) {
 }
 
 // A round that landed on this person. At no health left, the server is asked to end this life.
-function shotHitMe(lost, by) {
-  const name = world.nameOf(by) || 'Someone';
+function shotHitMe(lost, by, name = world.nameOf(by) || 'Someone') {
   const left = vitals.stats.health - lost;
   flashScreen('shotHit');
+  if (left <= 0 && !world.link) { // the sandbox: drop where you stand, as at any health of 0
+    vitals.stats.health = 0;
+    vitals.save();
+    notice(say('shotDown', { name }), 3000);
+    perfLog.event('vital', { injured: 'shot', lost });
+    return;
+  }
   if (left <= 0) {
     vitals.stats.health = 1;
     vitals.save();
@@ -2960,12 +2969,20 @@ const testWindows = new TestWindows(world, {
   },
   spacingDefault: (name) => DEFAULTS[name],
   replant: () => replantFrequency(),
+  agentsView: () => agentsView,
+  startAgents: () => startAgents(),
+  stopAgents: () => stopAgents(),
+  agentsAtStart: () => settings.agentsAtStart,
+  setAgentsAtStart(on) {
+    settings.agentsAtStart = on;
+    saveSettings();
+  },
 });
 const openTestWindow = (name) => {
   closeSettings();
   testWindows.show(name);
 };
-for (const [id, name] of [['testSpawn', 'spawn'], ['testConfig', 'config'], ['testPlayers', 'players'], ['testScene', 'scene'], ['testAppear', 'appear']]) el(id).addEventListener('click', () => openTestWindow(name));
+for (const [id, name] of [['testSpawn', 'spawn'], ['testConfig', 'config'], ['testPlayers', 'players'], ['testScene', 'scene'], ['testAppear', 'appear'], ['testAgents', 'agents']]) el(id).addEventListener('click', () => openTestWindow(name));
 setInterval(() => testWindows.changed('scene'), 1000);
 el('openSettings').addEventListener('click', () => {
   if (el('settings').classList.contains('open')) closeSettings();
@@ -3571,6 +3588,65 @@ function drawGlows(now) {
   }
 }
 
+// Agents (agentsView.js): two who chase and shoot each other near the player, for watching how it looks. Not shared: only this browser has them.
+// Their rounds are real here: they kill animals, mark buildings in the sandbox, and hurt this player, though nobody else sees them.
+const AGENTS_AFTER = 4000; // ms after the map appears, so the first tiles and the car go on first
+let agentsView = null;
+function startAgents() {
+  if (!map || !maps3d?.Model3DElement) return notice('Agents need the map to have loaded.', 2500);
+  agentsView?.stop();
+  agentsView = new AgentsView({ maps3d, map, glbUrl, hooks: agentHooks });
+  agentsView.start();
+  testWindows.show('agents');
+}
+function stopAgents() {
+  agentsView?.stop();
+  agentsView = null;
+}
+const agentHooks = {
+  where: () => (foot ? foot.where() : pos),
+  player: () => (foot ? { ...foot.where(), onFoot: true, inside: !!foot.walker.inside } : { lat: pos.lat, lng: pos.lng, inCar: true }),
+  animals: () => animalHits(),
+  killAnimal: (id) => killAnimal(id),
+  // A building where a round is: on foot, the one the walk knows, which can burn; from the car, only the outline that stops it.
+  solidAt(lat, lng) {
+    if (foot && !foot.walker.inside) {
+      const at = foot.localOf(lat, lng), piece = foot.place.footprintAt(at.x, at.y);
+      return piece ? { piece } : null;
+    }
+    const t = vectorTileAt(lat, lng);
+    return mapTiles.get(`${t.x}_${t.y}`)?.buildings.contains(lat, lng) ? { outline: true } : null;
+  },
+  shootBuilding(solid, spec) {
+    if (!solid?.piece) return 'no mark from the car';
+    if (world.rules.people) return 'not shared, no mark';
+    const shape = foot.buildingShape(solid.piece);
+    if (!shape) return 'still loading';
+    const { now, perHour } = fireTimes(), { fire, changed } = localFires.shoot(shape, spec.damage, now, perHour);
+    firesChecked = -Infinity;
+    const stage = buildingStage(fire, now, perHour);
+    if (changed && stage === 'smoke') notice(say('buildingSmokes'), 3000);
+    else if (changed && stage === 'fire') notice(say('buildingBurns'), 3000);
+    return stage || 'marked';
+  },
+  hurtPlayer(spec, name) {
+    const { lost } = shotWound(spec.damage);
+    shotHitMe(lost, null, name);
+    return `-${lost} health`;
+  },
+  hitCar(spec) {
+    sfx('clank');
+    flashScreen('shotNear');
+    if (world.rules.people) return 'not shared, no damage';
+    ownCondition = Math.max(0, ownCondition - spec.damage * GAME.shots.carPerDamage);
+    conditionShown = '';
+    return `car ${Math.round(ownCondition)}%`;
+  },
+  fx: () => fx,
+  sound: (name, volume) => { engine.preloadClip(name); engine.effect(name, volume); },
+  perf: (type, detail) => perfLog.event(type, detail),
+};
+
 // An explosion is heard only by those near it.
 function sfxNear(at) {
   const here = foot ? foot.where() : pos;
@@ -3898,6 +3974,7 @@ async function boot() {
     el('map').replaceChildren(map);
     testView.attach({ map, maps3d, glbUrl });
     fx = new FireView({ maps3d, map, glbUrl });
+    if (settings.agentsAtStart && testToolsAllowed()) setTimeout(() => { if (!agentsView) startAgents(); }, AGENTS_AFTER);
     if (maps3d.Model3DElement && world.rules.ownCar) {
       model = new maps3d.Model3DElement({ position: { ...pos, altitude: 0 }, altitudeMode: 'RELATIVE_TO_GROUND', orientation: { heading: car.heading, tilt: 0, roll: 0 }, scale: carSize() });
       map.append(model);
