@@ -53,6 +53,56 @@ function make(tag, props = {}, ...children) {
 const button = (text, onClick, className = '') => make('button', { type: 'button', textContent: text, className, onclick: (e) => { e.currentTarget.blur(); onClick(); } }); // focus left on it would catch the game's Space
 const row = (...children) => make('div', { className: 'row' }, ...children);
 
+// Settings, Testing, Agents: what can be changed about them, each a value in GAME.agents.duel. Saved in this browser (settings.agentTuning), as only it has them.
+// least: the ...Least partner of a ...Most value follows it at that share. A check is 1 or 0.
+export const AGENT_OPTIONS = [
+  { label: 'Unlimited health', key: 'invulnerable', check: true, hint: 'Off: hits take health as a person\'s would, and they lie down for a few seconds.' },
+  { label: 'Go into buildings', key: 'enterChance', min: 0, max: 1, step: 0.05, text: (v) => `${Math.round(v * 100)}% of breaks` },
+  { label: 'Take the stairs up', key: 'upstairsChance', min: 0, max: 1, step: 0.05, text: (v) => `${Math.round(v * 100)}%` },
+  { label: 'Come back out', key: 'leaveChance', min: 0, max: 1, step: 0.05, text: (v) => `${Math.round(v * 100)}%` },
+  { label: 'Buildings they look for within', key: 'refugeWithin', min: 5, max: 80, step: 5, text: (v) => `${v} m` },
+  { label: 'Fight this far to one side of you', key: 'arenaOffset', min: 0, max: 80, step: 1, text: (v) => `${v} m` },
+  { label: 'Stay within', key: 'leash', min: 10, max: 100, step: 5, text: (v) => `${v} m of there` },
+  { label: 'Hold fire with you this near the line', key: 'holdFireWithin', min: 0, max: 10, step: 0.5, text: (v) => (v ? `${v} m` : 'never') },
+  { label: 'Accuracy', key: 'accuracy', min: 0, max: 1, step: 0.05, text: (v) => `${Math.round(v * 100)}% of the gun's` },
+  { label: 'Stop to shoot at', key: 'closeIn', min: 4, max: 40, step: 1, text: (v) => `${v} m` },
+  { label: 'Chase up to', key: 'chaseMost', least: 0.5, min: 3, max: 40, step: 1, text: (v) => `${v} s` },
+  { label: 'Standoff up to', key: 'confrontMost', least: 0.55, min: 2, max: 40, step: 1, text: (v) => `${v} s` },
+  { label: 'Hunter\'s speed', key: 'huntSpeed', min: 1, max: 10, step: 0.1, text: (v) => `${v} m/s` },
+  { label: 'Hunted\'s speed', key: 'runSpeed', min: 1, max: 10, step: 0.1, text: (v) => `${v} m/s` },
+  { label: 'A miss flies on', key: 'strayMetres', min: 0, max: 200, step: 5, text: (v) => `${v} m` },
+  { label: 'Damage strays do to buildings', key: 'buildingDamageShare', min: 0, max: 1, step: 0.05, text: (v) => (v ? `${Math.round(v * 100)}% of the gun's` : 'none') },
+];
+
+// The controls for AGENT_OPTIONS, into box. read(key) is the value now, set(key, value) changes it, reset() puts them all back. Returns a refresh.
+export function agentOptions(box, { read, set, reset }) {
+  const fields = [];
+  for (const spec of AGENT_OPTIONS) {
+    if (spec.check) {
+      const input = make('input', { type: 'checkbox', title: spec.hint || '' });
+      input.addEventListener('change', () => { set(spec.key, input.checked ? 1 : 0); input.blur(); });
+      fields.push(() => { input.checked = !!read(spec.key); });
+      box.append(make('label', { className: 'check' }, input, ` ${spec.label}`));
+      continue;
+    }
+    const figure = make('span'), input = make('input', { type: 'range', min: spec.min, max: spec.max, step: spec.step, ariaLabel: spec.label });
+    input.addEventListener('input', () => {
+      const value = snap(input.valueAsNumber, spec.step);
+      figure.textContent = spec.text(value);
+      set(spec.key, value);
+      if (spec.least) set(spec.key.replace(/Most$/, 'Least'), snap(value * spec.least, spec.step));
+    });
+    input.addEventListener('change', () => input.blur());
+    fields.push(() => { input.value = read(spec.key); figure.textContent = spec.text(Number(read(spec.key))); });
+    box.append(make('label', {}, `${spec.label} `, figure), input);
+  }
+  const refresh = () => fields.forEach((show) => show());
+  box.append(button('Put the agent settings back', () => { reset(); refresh(); }, 'link'));
+  refresh();
+  return refresh;
+}
+
+
 export class TestWindows {
   // calls: spawnItem(name, count), spawnCar(type, count), setStat(key, value), stat(key), setHour(hour), hour(), repairCar(), teleport(lat, lng), where(), dieNow(), say(text).
   constructor(world, calls) {
@@ -308,6 +358,7 @@ export class TestWindows {
       const now = this.calls.agentsView();
       if (now !== view) { view = now; shownUpTo = 0; log.replaceChildren(); }
       pause.textContent = view?.paused ? 'Resume' : 'Pause';
+      if (document.activeElement !== atStart) atStart.checked = this.calls.agentsAtStart();
       const rows = view?.status() ?? [];
       status.replaceChildren(make('div', { textContent: view?.agents?.length ? `Phase: ${view.phase}${view.paused ? ' (paused)' : ''}` : 'No agents. Press Start.' }),
         ...rows.map(({ name, colour, text }) => make('div', {}, make('b', { textContent: `${name} `, style: `color:${colour}` }), text)));

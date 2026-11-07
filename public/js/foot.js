@@ -708,7 +708,12 @@ export class Foot {
   }
 
   agentAtStairs(building, x, y) {
-    if (!furniture || !building.plan?.core) return false;
+    if (!building.plan?.core) return false;
+    if (!furniture) { // a core saved on an earlier visit, before the models are here: near its middle will do
+      this.loadFurniture();
+      const at = this.agentStairs(building);
+      return !!at && Math.hypot(at.x - x, at.y - y) < 2.5;
+    }
     return coreNear(building.plan, buildingFrame(building.pieces, building.plan.core.axis), furniture.models, x, y) === 'stairs';
   }
 
@@ -728,7 +733,7 @@ export class Foot {
   // Through the wall, the way L takes the player: the spot just inside, if one of this building's walls is within reach. Else null.
   agentEnter(building, x, y) {
     const near = buildingWithin({ x, y }, this.world);
-    return near && (near.building.pieces || [near.building]).includes(building) ? near.spot : near && near.building.buildingId === building.buildingId ? near.spot : null;
+    return near && near.building.buildingId === building.buildingId ? near.spot : null;
   }
 
   // The nearest clear spot outside.

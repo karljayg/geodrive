@@ -260,12 +260,25 @@ export class Duel {
         continue;
       }
       agent.unseen = false;
+      // The hunted making for a building, or a floor, keeps going in a standoff too, firing back on the run.
+      if (!hunter && agent.goal && this.phase !== 'part') {
+        this.preyMove(agent, other, c.runSpeed, dt, now, world, events, blocked, centre);
+        if (now >= agent.nextShotAt && sameSpace(agent, other)) {
+          const shots = this.shootAt(agent, other, now, c.chaseAccuracy, false);
+          agent.nextShotAt = now + c.potshotEveryMs * between(0.6, 1.4, this.random);
+          events.push(...shots);
+        }
+        continue;
+      }
       if (this.phase === 'confront') {
-        stand(agent, other.x, other.y);
+        if (apart(agent, other) < c.standApart) { // too close to shoot it out: both back off, the hunter one way and the hunted the other
+          const away = apart(agent, other) < 0.3 ? { x: hunter ? 1 : -1, y: 0 } : { x: agent.x - other.x, y: agent.y - other.y };
+          moveAgent(agent, away.x, away.y, c.walkSpeed, dt, blocked);
+        } else stand(agent, other.x, other.y);
         events.push(...this.shootAt(agent, other, now, c.accuracy, true));
       } else if (this.phase === 'chase' && hunter) {
         const way = agent.inside ? { x: other.x - agent.x, y: other.y - agent.y } : this.leashed(agent, other.x - agent.x, other.y - agent.y, centre);
-        if (apart(agent, other) > c.closeIn * 0.8) moveAgent(agent, way.x, way.y, c.huntSpeed, dt, blocked);
+        if (apart(agent, other) > Math.max(c.closeIn * 0.8, c.standApart)) moveAgent(agent, way.x, way.y, c.huntSpeed, dt, blocked);
         else stand(agent, other.x, other.y);
         if (now >= agent.nextShotAt) {
           const shots = this.shootAt(agent, other, now, c.chaseAccuracy, false);
@@ -303,7 +316,10 @@ export class Duel {
       if (this.travel(agent, agent.goal, speed, dt, now, world, events, blocked)) agent.goal = null;
       return;
     }
-    if (agent.inside) moveAgent(agent, agent.x - hunter.x, agent.y - hunter.y, speed, dt, blocked); // the walls keep them in
+    if (agent.inside) { // the walls keep them in. On top of each other, as when both came in by the same spot: any way will do
+      const dx = agent.x - hunter.x, dy = agent.y - hunter.y, close = Math.hypot(dx, dy) < 1, way = rad(agent.heading + 180 * this.random());
+      moveAgent(agent, close ? Math.sin(way) : dx, close ? Math.cos(way) : dy, speed, dt, blocked);
+    }
     else {
       const way = this.flee(agent, hunter, centre);
       moveAgent(agent, way.x, way.y, speed, dt, blocked);
@@ -409,7 +425,7 @@ export class Duel {
     agent.heading = headingOf(target.x - agent.x, target.y - agent.y);
     agent.nextShotAt = now + Math.max(spec.fireIntervalMs, c.leastIntervalMs);
     if (inBursts && --agent.burstLeft <= 0) agent.nextShotAt += between(c.pauseLeastMs, c.pauseMostMs, this.random);
-    return [{ type: 'shot', agent: agent.id, target: target.id, weapon: agent.weapon, from: { x: agent.x, y: agent.y }, ...aimed, damage: spec.damage }];
+    return [{ type: 'shot', agent: agent.id, target: target.id, weapon: agent.weapon, from: { x: agent.x, y: agent.y }, inside: agent.inside, targetInside: target.inside, ...aimed, damage: spec.damage }];
   }
 
   // What a round did, once the view has traced it. hit: the agent it struck, if any. Returns more events (down).
@@ -450,7 +466,7 @@ export function describe(event, names, outcome = null) {
       const head = `${who(event.agent)} fires ${gun(event.weapon)} at ${who(event.target)}, ${Math.round(event.metres)} m, ${Math.round(event.chance * 100)}%`;
       if (!outcome) return `${head}: miss`;
       if (outcome.kind === 'agent' && outcome.id === event.target) return `${head}: hit`;
-      const what = outcome.kind === 'player' ? 'YOU' : outcome.kind === 'building' ? 'a building' : outcome.kind === 'car' ? 'your car' : outcome.name ?? outcome.kind;
+      const what = outcome.kind === 'player' ? 'YOU' : outcome.kind === 'building' ? 'a building' : outcome.kind === 'wall' ? 'a wall' : outcome.kind === 'car' ? 'your car' : outcome.name ?? outcome.kind;
       return `${head}: ${event.lands ? 'blocked' : 'stray'}, hits ${what}${outcome.note ? ` (${outcome.note})` : ''}`;
     }
     default: return `${event.type}`;

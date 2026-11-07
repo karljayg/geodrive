@@ -181,8 +181,7 @@ test('the hunted runs into a building, both use the stairs, and they come back o
     for (const event of duel.step(0.05, now, world)) {
       seen.push(event);
       if (event.type === 'shot') {
-        const shooter = agents.find((agent) => agent.id === event.agent), target = agents.find((agent) => agent.id === event.target);
-        assert.ok(sameSpace(shooter, target), 'never shoots through floors or walls');
+        assert.ok(sameSpace({ inside: event.inside }, { inside: event.targetInside }), 'never shoots through floors or walls');
       }
     }
     for (const agent of agents) if (agent.inside) assert.ok(agent.x > 26 && agent.x < 36 && agent.y > -5 && agent.y < 5, 'inside means within the walls');
@@ -203,4 +202,24 @@ test('when the buildings go (the player drives off) agents inside are put outdoo
   agents[0].inside = { key: 'B', level: 2 };
   duel.step(0.05, 10, { anchor: { x: 0, y: 0 } });
   assert.equal(agents[0].inside, null);
+});
+
+test('every agent option in Settings, Testing is a number in GAME.agents.duel', async () => {
+  const { AGENT_OPTIONS } = await import('../public/js/testWindows.js');
+  for (const option of AGENT_OPTIONS) {
+    assert.equal(typeof GAME.agents.duel[option.key], 'number', option.key);
+    if (option.least) assert.equal(typeof GAME.agents.duel[option.key.replace(/Most$/, 'Least')], 'number');
+    if (!option.check) assert.ok(GAME.agents.duel[option.key] >= option.min && GAME.agents.duel[option.key] <= option.max, `${option.key} fits its slider`);
+  }
+});
+
+test('two who end up on the same spot back off before shooting it out', () => {
+  const agents = pair(), duel = new Duel(agents, config({ holdFireWithin: 0 }), seeded(3)), world = { anchor: { x: -60, y: 0 } };
+  duel.start(0, world);
+  Object.assign(agents[0], { x: 0, y: 0 });
+  Object.assign(agents[1], { x: 0, y: 0 });
+  duel.phase = 'confront';
+  duel.until = Infinity;
+  for (let now = 0; now < 3000; now += 50) duel.step(0.05, now, world);
+  assert.ok(apart(agents[0], agents[1]) >= config().standApart - 0.5, `${apart(agents[0], agents[1]).toFixed(2)} m apart`);
 });

@@ -1,6 +1,6 @@
 import { BUILDING_KEY } from './footActions.js';
 import { parcelParts } from './drops.js';
-import { TestWindows } from './testWindows.js';
+import { TestWindows, agentOptions } from './testWindows.js';
 import { rescueCar } from './worldCars.js';
 import { spawnSpots, testToolsAllowed } from './testTools.js';
 import { AgentsView } from './agentsView.js';
@@ -1055,7 +1055,7 @@ function shotTarget() {
     const { bodyRadius, bodyHeight } = GAME.shots;
     if (foot.walker.inside) {
       for (const { member, place, at } of foot.othersInRoom()) {
-        if (place.flags & FLAGS.away) continue;
+        if (place.flags & FLAGS.away || member.agent) continue; // agents aren't players: the server has never heard of them
         bodies.push({ id: member.id, name: member.name, kind: 'person', x: at.x, y: at.y, radius: bodyRadius, body: bodyHeight });
       }
     } else {
@@ -1461,6 +1461,7 @@ async function startWalking(leftCar = null) {
     (await pocketReady()).close();
     foot = new Foot({ onGetIn: () => (world.rules.ownCar ? stopFoot() : getInWorldCar(foot.carHere()?.record)), onOpenBag: () => { if (!pocket.bagOpen) pocket.toggleBag(); }, drops, onDropsChanged: () => { dropsSyncedAt = -Infinity; }, onSound: sfx, onUsed: (effect, count) => { vitals.apply(effect, count); }, hasKey: () => pocket.data.bagHas(BUILDING_KEY), hasHammer: () => pocket.data.bagHas(GAME.hammer.item), onSay: (text) => notice(text, 3000), onLocked: showLocked, onLoadCar: loadCar, onFound: (name) => pocket.collect(name), onSlept: sleepUntilMorning, roughChoices, canvas: el('foot'), origin: { lat: pos.lat, lng: pos.lng }, heading: car.heading, cars: footCars(), buildings, look, others: world.rules.people ? () => world.people.solidNow(performance.now()) : null, carsDriven: world.rules.people ? (at) => carsDrivenNear(at, performance.now()) : null, roomPeople: world.rules.people ? (building, floor) => world.peopleOnFloor(building, floor, performance.now()) : null, tiles, view: { tilt: CAMERAS[0].tilt, range: CAMERAS[0].range * FOOT_RANGE_SHARE, fov: FOV_Y, below: CAR_BELOW_CENTRE } });
     foot.burntOut = (piece) => burntStage(piece);
+    foot.roomAgents = (key, level) => agentsView?.inRoom(key, level, foot) ?? [];
     foot.meatHere = () => animalBodies(foot.where(), GAME.drops.reach).map((body) => ({ label: 'Take the meat?', run: () => { collectMeat(body, false); return ''; } }));
     foot.canCook = () => [GAME.deer, GAME.chicken, GAME.rabbit].some((kind) => pocket.data.bagHas(kind.raw));
     foot.cookRaw = () => cookFromBag();
@@ -2861,6 +2862,7 @@ function openSettings() {
   dialogOpen = true;
   keys.clear();
   showSettings();
+  refreshAgentOptions?.();
   showTab(settingsTab);
   el('settings').classList.add('open');
 }
@@ -2989,6 +2991,7 @@ const testWindows = new TestWindows(world, {
   agentsAtStart: () => settings.agentsAtStart,
   setAgentsAtStart(on) {
     settings.agentsAtStart = on;
+    el('agentsAtStart').checked = on;
     saveSettings();
   },
 });
@@ -3609,7 +3612,7 @@ let agentsView = null;
 function startAgents() {
   if (!map || !maps3d?.Model3DElement) return notice('Agents need the map to have loaded.', 2500);
   agentsView?.stop();
-  agentsView = new AgentsView({ maps3d, map, glbUrl, hooks: agentHooks });
+  agentsView = new AgentsView({ maps3d, map, glbUrl, hooks: agentHooks, config: agentConfig });
   agentsView.start();
   testWindows.show('agents');
 }
@@ -3617,8 +3620,23 @@ function stopAgents() {
   agentsView?.stop();
   agentsView = null;
 }
+// GAME.agents.duel with this browser's changes from Settings, Testing on top, read afresh each time so a slider shows at once.
+const agentConfig = new Proxy({}, { get: (_, key) => settings.agentTuning?.[key] ?? GAME.agents.duel[key] });
+const refreshAgentOptions = agentOptions(el('agentOptions'), {
+  read: (key) => agentConfig[key],
+  set(key, value) {
+    settings.agentTuning = { ...settings.agentTuning, [key]: value };
+    saveSettings();
+  },
+  reset() {
+    settings.agentTuning = {};
+    saveSettings();
+  },
+});
+el('stopAgents').addEventListener('click', (e) => { e.currentTarget.blur(); stopAgents(); testWindows.changed('agents'); });
 const agentHooks = {
   where: () => (foot ? foot.where() : pos),
+  foot: () => foot,
   player: () => (foot ? { ...foot.where(), onFoot: true, inside: !!foot.walker.inside } : { lat: pos.lat, lng: pos.lng, inCar: true }),
   animals: () => animalHits(),
   killAnimal: (id) => killAnimal(id),
@@ -3636,7 +3654,7 @@ const agentHooks = {
     if (world.rules.people) return 'not shared, no mark';
     const shape = foot.buildingShape(solid.piece);
     if (!shape) return 'still loading';
-    const { now, perHour } = fireTimes(), { fire, changed } = localFires.shoot(shape, spec.damage, now, perHour);
+    const { now, perHour } = fireTimes(), { fire, changed } = localFires.shoot(shape, spec.damage * agentConfig.buildingDamageShare, now, perHour);
     firesChecked = -Infinity;
     const stage = buildingStage(fire, now, perHour);
     if (changed && stage === 'smoke') notice(say('buildingSmokes'), 3000);
@@ -4008,7 +4026,7 @@ async function boot() {
       foot: () => foot, settings, gearbox, saveTrip, engine, radio, map, model, ground: () => ground, match: () => match, onBridge: () => onBridge, placeCar, pressSignal,
       vitals, GAME, world, trip: () => trip, paused: () => paused, deer: () => animals, nav: () => ({ fsd, destination, route, routeIndex, signal, lane, laneNow }),
       crowdTest: async (options) => (await import('./crowdTest.js')).runCrowdTest({ maps3d, map, at: foot ? foot.where() : pos, glbUrl, log: perfLog, ...options }),
-      pocket: () => pocket, aim: () => ({ x: aim.x, y: aim.y, shot: lastShot, hand: aimHand, aiming }), shotTarget: () => shotTarget(), fx: () => fx,
+      agents: () => agentsView, pocket: () => pocket, aim: () => ({ x: aim.x, y: aim.y, shot: lastShot, hand: aimHand, aiming }), shotTarget: () => shotTarget(), fx: () => fx,
     });
     if (world.rules.people && world.cars.mine()) takeSeat(world.cars.mine()); // they refreshed in a car
     else if (world.rules.startsOnFoot) await startWalking();

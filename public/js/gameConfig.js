@@ -209,8 +209,9 @@ till: ['Cash', 'Bundle of cash'], produceStand: ['Apple', 'Banana', 'Orange', 'G
   // and then stand and shoot it out near the player, with unlimited rounds. Metres, metres a second, seconds and ms; ...Least and ...Most are a random range.
   // arenaOffset: they fight this far off to one side of the player, so the player isn't between them. leash: how far from there they keep.
   // holdFireWithin: a shooter with the player this near the line to the target holds fire and steps aside; strays still fly. 0 turns that off. catchUpBeyond: they run back. teleportBeyond: they reappear around the player (driving off, a teleport).
-  // closeIn: the hunter stops to shoot this near. accuracy multiplies the gun's own hit chance, chaseAccuracy for shots on the run.
+  // closeIn: the hunter stops to shoot this near; standApart: nearer than this in a standoff they back off. accuracy multiplies the gun's own hit chance, chaseAccuracy for shots on the run.
   // A miss flies missDegrees off and on for strayMetres past its target, into whatever it meets first: an animal, a building, or the player.
+  // buildingDamageShare: how much of a gun's damage their stray rounds do to a building, so a fight doesn't burn the street down in minutes (a burnt one is closed).
   // Buildings, on foot only: when one breaks away, enterChance it runs into an open building within refugeWithin, and the hunter follows it in.
   // Inside, each turn it goes upstairs (upstairsChance), down (downstairsChance) or back out (leaveChance), as the player does, through a wall and by the stairs.
   // invulnerable 1 means a hit is only counted; 0 takes health as a person's wound would and they're down for downSeconds. Weapons are any of `weapons`, a new one each round.
@@ -219,11 +220,11 @@ till: ['Cash', 'Bundle of cash'], produceStand: ['Apple', 'Banana', 'Orange', 'G
       arenaOffset: 22, holdFireWithin: 3, spawnLeast: 8, spawnMost: 16, leash: 30, catchUpBeyond: 70, teleportBeyond: 180,
       walkSpeed: 1.4, runSpeed: 3.8, huntSpeed: 5.6, catchUpSpeed: 7.5,
       partLeast: 2, partMost: 4, chaseLeast: 6, chaseMost: 12, confrontLeast: 5, confrontMost: 9,
-      closeIn: 16, potshotEveryMs: 1500, chaseAccuracy: 0.5, accuracy: 0.8,
+      closeIn: 16, standApart: 4, potshotEveryMs: 1500, chaseAccuracy: 0.5, accuracy: 0.8,
       burstAutoLeast: 3, burstAutoMost: 7, burstSingleLeast: 1, burstSingleMost: 3, pauseLeastMs: 500, pauseMostMs: 1300, leastIntervalMs: 90, reloadMs: 1600,
       missDegreesLeast: 1.5, missDegreesMost: 7, strayMetres: 60,
       invulnerable: 1, downSeconds: 5, soundWithin: 250,
-      enterChance: 0.45, refugeWithin: 30, upstairsChance: 0.5, downstairsChance: 0.3, leaveChance: 0.35,
+      buildingDamageShare: 0.25, enterChance: 0.45, refugeWithin: 30, upstairsChance: 0.5, downstairsChance: 0.3, leaveChance: 0.35,
       weapons: ['handgun', 'handgun45', 'revolver', 'smg', 'shotgun', 'huntingRifle', 'ar15', 'sniper'],
       people: [
         { name: 'Red', figure: 'male', colours: { skin: '#c68642', jacket: '#c62828', jeans: '#2b2f3a', shoes: '#1b1b1b', hair: '#2a1a10' } },
