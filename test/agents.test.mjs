@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Duel, aimShot, apart, describe, headingOf, moveAgent, newAgent, offLine, traceRound } from '../public/js/agents.js';
+import { Duel, aimShot, apart, describe, headingOf, moveAgent, newAgent, offLine, sameSpace, traceRound } from '../public/js/agents.js';
 import { GAME } from '../public/js/gameConfig.js';
 
 // A repeatable random: the same numbers every run.
@@ -155,4 +155,52 @@ test('with a building between them they move to see, rather than shooting it', (
   for (let now = 0; now < 5000; now += 50) for (const event of duel.step(0.05, now, world)) if (event.type === 'shot') shots++;
   assert.equal(shots, 0);
   assert.ok(agents[duel.hunter].speed > 0, 'the hunter goes round');
+});
+
+// A square building of three floors, 10 m across, with its stairs in a corner, and everything an agent asks of one.
+function withBuilding(anchor) {
+  const box = { x0: 26, x1: 36, y0: -5, y1: 5 }, inBox = (x, y) => x > box.x0 && x < box.x1 && y > box.y0 && y < box.y1, stairs = { x: 34, y: 3, floors: 3 };
+  return {
+    anchor, indoors: true, ground: 1, playerInside: null,
+    blocked: (x, y, agent) => (agent.inside ? !inBox(x, y) : inBox(x, y) && !inBox(agent.x, agent.y)),
+    refuge: () => ({ key: 'B' }),
+    wallPoint: (key, agent) => ({ x: Math.max(box.x0, Math.min(box.x1, agent.x)), y: Math.max(box.y0, Math.min(box.y1, agent.y)), ...(inBox(agent.x, agent.y) ? { x: box.x0, y: Math.max(box.y0, Math.min(box.y1, agent.y)) } : {}) }),
+    enter: (key, agent) => (Math.abs(agent.x - box.x0) < 1 && agent.y > box.y0 && agent.y < box.y1 ? { x: box.x0 + 1, y: agent.y } : (Math.hypot(agent.x - Math.max(box.x0, Math.min(box.x1, agent.x)), agent.y - Math.max(box.y0, Math.min(box.y1, agent.y))) < 1 ? { x: Math.max(box.x0 + 1, Math.min(box.x1 - 1, agent.x)), y: Math.max(box.y0 + 1, Math.min(box.y1 - 1, agent.y)) } : null)),
+    exit: (key, agent) => ({ x: box.x0 - 1, y: agent.y }),
+    stairs: () => stairs,
+    atStairs: (key, agent) => Math.hypot(agent.x - stairs.x, agent.y - stairs.y) < 1.6,
+  };
+}
+
+test('the hunted runs into a building, both use the stairs, and they come back out', () => {
+  const agents = pair(), duel = new Duel(agents, config({ enterChance: 1, upstairsChance: 0.7, downstairsChance: 0.2, leaveChance: 0.5, arenaOffset: 0 }), seeded(9));
+  const world = withBuilding({ x: 0, y: 0 });
+  duel.start(0, world);
+  const seen = [];
+  for (let now = 0; now < 240000; now += 50) {
+    for (const event of duel.step(0.05, now, world)) {
+      seen.push(event);
+      if (event.type === 'shot') {
+        const shooter = agents.find((agent) => agent.id === event.agent), target = agents.find((agent) => agent.id === event.target);
+        assert.ok(sameSpace(shooter, target), 'never shoots through floors or walls');
+      }
+    }
+    for (const agent of agents) if (agent.inside) assert.ok(agent.x > 26 && agent.x < 36 && agent.y > -5 && agent.y < 5, 'inside means within the walls');
+  }
+  const types = (type) => seen.filter((event) => event.type === type);
+  assert.ok(types('enter').length >= 2, `in (${types('enter').length})`);
+  assert.equal(new Set(types('enter').map((event) => event.agent)).size, 2, 'the hunter follows them in too');
+  assert.ok(types('stairs').some((event) => event.up), 'up the stairs');
+  assert.ok(types('stairs').some((event) => !event.up), 'and down');
+  assert.ok(types('leave').length >= 1, 'and out again');
+  assert.ok(types('shot').length > 10);
+  assert.match(describe({ type: 'stairs', agent: 'a0', level: 2, up: true, what: 'a home' }, { a0: 'Red' }), /Red takes the stairs up to floor 2 of a home/);
+});
+
+test('when the buildings go (the player drives off) agents inside are put outdoors', () => {
+  const agents = pair(), duel = new Duel(agents, config(), seeded(1)), world = withBuilding({ x: 0, y: 0 });
+  duel.start(0, world);
+  agents[0].inside = { key: 'B', level: 2 };
+  duel.step(0.05, 10, { anchor: { x: 0, y: 0 } });
+  assert.equal(agents[0].inside, null);
 });

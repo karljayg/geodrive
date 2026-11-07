@@ -2883,6 +2883,20 @@ el('forgetBuildings').addEventListener('click', async () => {
   (await world.openBuildings()).forget(); // those already identified on this walk stay as they are until the next one
   notice('Buildings forgotten. They will be furnished afresh the next time you get out of the car.', 3000);
 });
+el('resetWorld').addEventListener('click', async () => {
+  const shared = !!world.rules.people;
+  if (!await askFirst('Reset this world?', `Every building's rooms, everything left lying about or taken, planted and wrecked cars, fires, animals you've hit and changed numbers go back to new${shared ? ', for everyone in it' : ''}. People, bags, needs and the clock stay. The page then reloads.`, 'Reset the world')) return;
+  const answer = await world.resetWorld();
+  if (answer?.why) { notice(`The world wasn't reset (${answer.why}).`, 3000); return; }
+  if (!shared) worldWasReset(); // a shared world waits for the server's worldReset, as everyone else does
+});
+// Things this browser keeps about any world, then a fresh start, so nothing drawn from the old saves lingers. Costs one map load.
+function worldWasReset() {
+  for (const key of ANIMAL_KEYS) localStorage.removeItem(`geodrive_${key}_dead_v1`);
+  closeSettings();
+  notice('The world has been reset. Starting again…', 2000);
+  setTimeout(() => location.reload(), 1500);
+}
 el('settingsDone').addEventListener('click', closeSettings);
 
 // --- Test windows: the Testing tab ----------------------------------------------------------------------------
@@ -3833,6 +3847,7 @@ async function startPeople() {
     canShow: (thread) => !(pocket?.app === 'messages' && world.chat.threadWith(pocket.contact === 'group' ? null : pocket.contact) === thread),
   });
   world.whereAmI = whereIAm;
+  world.on.worldReset = ({ by }) => { if (by !== world.you.id) notice(`${world.nameOf(by) || 'Someone'} reset the world.`, 2000); worldWasReset(); };
   world.on.tuned = () => { testWindows.changed('config', 'appear'); replantFrequency(); };
   world.on.died = ({ member, lives, how, by, at }) => {
     if (world.you.id !== member) {

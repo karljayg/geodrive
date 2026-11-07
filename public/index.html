@@ -160,7 +160,7 @@
 </div>
 <div id="settings" role="dialog" aria-label="Settings">
   <h2>Settings</h2>
-  <div id="settingsTabs" role="tablist"><button type="button" data-tab="car">Car <span class="keyHint">(1)</span></button><button type="button" data-tab="foot">On foot <span class="keyHint">(2)</span></button><button type="button" data-tab="world">World <span class="keyHint">(3)</span></button><button type="button" data-tab="sound">Sound <span class="keyHint">(4)</span></button><button type="button" data-tab="graphics">Graphics <span class="keyHint">(5)</span></button><button type="button" data-tab="diagnostics">Diagnostics <span class="keyHint">(6)</span></button><button type="button" data-tab="testing">Testing <span class="keyHint">(7)</span></button></div>
+  <div id="settingsTabs" role="tablist"><button type="button" data-tab="car">Car <span class="keyHint">(1)</span></button><button type="button" data-tab="foot">On foot <span class="keyHint">(2)</span></button><button type="button" data-tab="world">World <span class="keyHint">(3)</span></button><button type="button" data-tab="sound">Sound <span class="keyHint">(4)</span></button><button type="button" data-tab="graphics">Graphics <span class="keyHint">(5)</span></button><button type="button" data-tab="diagnostics">Diagnostics <span class="keyHint">(6)</span></button><button type="button" data-tab="testing" class="admin">Testing &amp; admin <span class="keyHint">(7)</span></button></div>
   <section data-tab="car">
     <h3>Car</h3>
     <label for="carProfile">Car profile</label>
@@ -182,10 +182,6 @@
     <input id="walkSpeed" data-setting="walkSpeed" type="range" min="1" max="15" step="0.5">
     <label for="runSpeed">Running speed (Shift) <span data-value="runSpeed"></span></label>
     <input id="runSpeed" data-setting="runSpeed" type="range" min="2" max="30" step="0.2">
-  </section>
-  <section data-tab="foot">
-    <h3>Buildings</h3>
-    <button class="link" id="forgetBuildings" type="button" data-hotkey="f"><u>F</u>orget building interiors</button>
   </section>
   <section data-tab="world">
     <h3>Place</h3>
@@ -252,20 +248,26 @@
     <button class="link" id="sendLog" type="button" data-hotkey="l" title="Sends the performance log to the server for review, including where the car has been">Send <u>l</u>og</button>
   </section>
   <section data-tab="testing">
-    <h3>Tools</h3>
-    <p class="small">Each opens a window that stays open while you play.</p>
-    <button class="link" id="testSpawn" type="button" data-hotkey="s"><u>S</u>pawn things and cars</button>
-    <button class="link" id="testConfig" type="button" data-hotkey="g">Change confi<u>g</u> values for this world</button>
-    <button class="link" id="testPlayers" type="button" data-hotkey="p"><u>P</u>layers and lives</button>
+    <p class="small adminNote">For testing and running a world. Each window stays open while you play.</p>
+    <h3>You and where you are</h3>
     <button class="link" id="testScene" type="button" data-hotkey="n">Set up a sce<u>n</u>e: needs, time, car, teleport</button>
-    <button class="link" id="testAppear" type="button" data-hotkey="f">How o<u>f</u>ten things appear</button>
+    <button class="link" id="testSpawn" type="button" data-hotkey="s"><u>S</u>pawn things and cars</button>
+    <h3>People</h3>
+    <button class="link" id="testPlayers" type="button" data-hotkey="p"><u>P</u>layers and lives</button>
     <button class="link" id="testAgents" type="button" data-hotkey="d">Agents: two who chase and shoot each other near you (<u>d</u>uel)</button>
+    <h3>World numbers</h3>
+    <button class="link" id="testAppear" type="button" data-hotkey="f">How o<u>f</u>ten things appear</button>
+    <button class="link" id="testConfig" type="button" data-hotkey="g">Change confi<u>g</u> values for this world</button>
     <div id="testViews" hidden>
       <h3>Weather</h3>
       <p>Off until you pick one. Rain, snow and a ruined look, in this browser only. A shared world never shows them.</p>
       <div data-views></div>
     </div>
+    <h3>Defaults</h3>
     <button class="link" id="settingsCopy" type="button" data-hotkey="y">Cop<u>y</u> settings (to make them the new-player defaults)</button>
+    <h3 class="danger">Start the world again</h3>
+    <button class="link" id="forgetBuildings" type="button" data-hotkey="b">Forget <u>b</u>uilding interiors (this browser)</button>
+    <button class="link danger" id="resetWorld" type="button" data-hotkey="w">Reset this <u>w</u>orld: buildings, items, animals, cars, fires, numbers</button>
   </section>
   <button class="link" id="settingsReset" type="button" data-hotkey="a">Reset <u>a</u>ll to defaults</button>
   <button class="primary wide" id="settingsDone" type="button">Done <span class="keyHint">(Esc)</span></button>

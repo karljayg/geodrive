@@ -13,6 +13,7 @@ import { PROTOCOL, clockHour, packPresence, unpackPresence } from './protocol.js
 
 const CLOCK_STORE = 'geodrive_clock_v1';
 const OVERRIDES_STORE = 'geodrive_overrides_v1';
+const WORLD_STORES = [OVERRIDES_STORE, 'geodrive_drops_v1', 'geodrive_marks_v1', 'geodrive_fires_v1']; // what Reset world clears, besides buildings
 export const TRIAL = 'walktest'; // ?world=walktest: a practice world in this browser, for trying what a shared world will do, with no server
 
 export const RULES = {
@@ -109,6 +110,16 @@ class World {
     } catch (err) {
       console.warn('saving overrides:', err);
     }
+    return {};
+  }
+
+  // The Testing tab's Reset world: buildings, things left about, fires and changed numbers go, in this browser's saves. The person's bag, needs and trip stay.
+  async resetWorld() {
+    await (await this.openBuildings()).forget();
+    const store = this.store ?? localStorage;
+    for (const key of WORLD_STORES) store.removeItem(key);
+    this.overrides = {};
+    applyOverrides(this.overrides);
     return {};
   }
 
@@ -334,6 +345,8 @@ export class PrivateWorld extends World {
       this.on.bumped?.(message);
     } else if (message.t === 'car') {
       this.cars.heard(message.car);
+    } else if (message.t === 'worldReset') {
+      this.on.worldReset?.(message);
     } else if (message.t === 'dropTaken') {
       this.drops.heardTaken(message.id);
     }
@@ -360,6 +373,11 @@ export class PrivateWorld extends World {
   }
 
   // This browser has nothing more to do here: only someone new can come back in.
+  // The server clears it for everyone, and tells each browser with worldReset.
+  resetWorld() {
+    return this.link.ask({ t: 'resetWorld' });
+  }
+
   forgetHere(storage) {
     storage.setItem(WORLDS_STORE, JSON.stringify(knownWorlds(storage).filter((world) => world.id !== this.id)));
     this.local.removeItem('me_v1');

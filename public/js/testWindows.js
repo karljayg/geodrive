@@ -3,6 +3,7 @@ import { GAME } from './gameConfig.js';
 import { LIVES_MOST, SPAWN_MOST, fileValue, spawnCatalog, spawnMatches, tunables } from './testTools.js';
 
 const CONFIG_SHOWN = 80;
+const PLACE_EVERY = 10000; // ms between filling the scene window's teleport place
 const STATS = () => [...Object.entries(GAME.stats).map(([key, stat]) => [key, stat.label]), ['health', GAME.health.label]];
 const pct = (v) => `${(v * 100).toFixed(1)}%`;
 const times = (v) => `${Number(v.toFixed(1))}×`;
@@ -224,11 +225,11 @@ export class TestWindows {
     hour.addEventListener('input', () => { hourShown.textContent = hour.value; this.calls.setHour(hour.valueAsNumber); });
     const lat = make('input', { type: 'text', placeholder: 'Latitude', className: 'grow' }), lng = make('input', { type: 'text', placeholder: 'Longitude', className: 'grow' });
     const people = make('select', { ariaLabel: 'Go to someone' });
-    let typed = false; // someone's own place stays until Go or Here
+    let typed = false, filledAt = -Infinity; // someone's own place stays until Go or Here
     for (const box of [lat, lng]) { box.addEventListener('keydown', (e) => { if (e.key === 'Escape') box.blur(); }); box.addEventListener('input', () => { typed = true; }); }
-    const here = () => { const { lat: a, lng: b } = this.calls.where(); lat.value = a.toFixed(6); lng.value = b.toFixed(6); typed = false; };
+    const here = () => { const { lat: a, lng: b } = this.calls.where(); lat.value = a.toFixed(6); lng.value = b.toFixed(6); typed = false; filledAt = Date.now(); };
     const refresh = () => {
-      if (!typed && document.activeElement !== lat && document.activeElement !== lng) here(); // the current place, every 10 s while open
+      if (!typed && Date.now() - filledAt >= PLACE_EVERY && document.activeElement !== lat && document.activeElement !== lng) here(); // the current place, every 10 s while open
 
       for (const [key, { slider, figure }] of statBoxes) {
         if (document.activeElement === slider) continue;
@@ -253,7 +254,7 @@ export class TestWindows {
       ...(shared ? [make('h4', { textContent: 'Dying' }), row(button('Die now (loses a life)', () => this.calls.dieNow()))] : []),
       status,
     ];
-    return { title: 'Set up a scene', every: 10000, refresh, body: [make('div', { className: 'scroll' }, ...body)] };
+    return { title: 'Set up a scene', refresh, body: [make('div', { className: 'scroll' }, ...body)] };
   }
 
   appear() {

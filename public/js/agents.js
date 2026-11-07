@@ -11,6 +11,12 @@ import { cadenceOf, frameFor } from './footPerson.js';
 const LOOK_AHEAD = 0.8;                        // m checked in front of a step for a wall
 const DODGES = [0, 30, -30, 60, -60, 90, -90, 135, -135];
 const MUZZLE_OUT = 0.6;                        // m from the shooter before a round can meet anything
+const EXIT_REACH = 1.3;                        // m from an outer wall that an agent steps out through it
+const STAIRS_MS = 700;                         // a floor's climb
+const OUTDOORS = { inside: null, x: NaN, y: NaN }; // someone not yet anywhere, for asking whether a spot is clear
+
+// Whether two things are in the same place: both outdoors, or on the same floor of the same building. inside is { key, level } or null.
+export const sameSpace = (a, b) => (a.inside?.key ?? null) === (b.inside?.key ?? null) && (a.inside?.level ?? 0) === (b.inside?.level ?? 0);
 
 const rad = (degrees) => (degrees * Math.PI) / 180;
 // How far a point is from the segment a to b, in metres.
@@ -28,7 +34,7 @@ const wholeBetween = (least, most, random) => Math.round(between(least, most, ra
 export function newAgent({ id, name, figure, colours }, x = 0, y = 0, heading = 0) {
   return {
     id, name, look: { figure, colours }, x, y, heading, speed: 0, running: false, stride: 0, frame: 0,
-    weapon: null, loaded: 0, reloadUntil: 0, nextShotAt: 0, burstLeft: 0, health: 100, downUntil: 0,
+    weapon: null, loaded: 0, reloadUntil: 0, nextShotAt: 0, burstLeft: 0, health: 100, downUntil: 0, inside: null, goal: null,
     shots: 0, hits: 0, taken: 0,
   };
 }
@@ -124,7 +130,10 @@ export class Duel {
     return { x: world.anchor.x + this.offset.x, y: world.anchor.y + this.offset.y };
   }
 
-  // Puts them around the arena, on opposite sides of it, armed. world: { anchor: { x, y }, blocked(x, y), sightBlocked(a, b) }, the last two optional.
+  // Puts them around the arena, on opposite sides of it, armed. world: { anchor: { x, y } } and, all optional, blocked(x, y, agent), sightBlocked(a, b),
+  // and for going indoors: indoors (true while buildings are known), ground (the ground floor's number), playerInside ({ key, level } or null),
+  // refuge(agent, within, centre, leash) → { key }, wallPoint(key, agent), enter(key, agent) → a spot inside or null, exit(key, agent), stairs(key) → { x, y, floors },
+  // atStairs(key, agent).
   start(now, world) {
     const events = [], first = this.random() * 360, side = rad(this.random() * 360);
     this.offset = { x: Math.sin(side) * this.config.arenaOffset, y: Math.cos(side) * this.config.arenaOffset };
@@ -142,8 +151,8 @@ export class Duel {
     for (let tries = 0; tries < 12; tries++) {
       const b = rad(bearing + tries * 37), metres = between(spawnLeast, spawnMost, this.random);
       const x = centre.x + Math.sin(b) * metres, y = centre.y + Math.cos(b) * metres;
-      if (tries < 11 && world.blocked?.(x, y)) continue;
-      Object.assign(agent, { x, y, heading: headingOf(centre.x - x, centre.y - y), speed: 0, frame: 0 });
+      if (tries < 11 && world.blocked?.(x, y, OUTDOORS)) continue;
+      Object.assign(agent, { x, y, heading: headingOf(centre.x - x, centre.y - y), speed: 0, frame: 0, inside: null, goal: null });
       return;
     }
   }
@@ -174,46 +183,66 @@ export class Duel {
     return { type: 'phase', phase, hunter: this.hunting.id, hunted: this.hunted.id, round: this.round, seconds, metres: apart(this.hunting, this.hunted) };
   }
 
-  // One step of dt seconds. Returns events: phase, arm, shot, reload, down, up, catchUp, teleport.
+  // One step of dt seconds. Returns events: phase, arm, shot, reload, down, up, catchUp, teleport, hold, noSight, enter, leave, stairs.
   step(dt, now, world) {
-    const events = [], c = this.config, blocked = world.blocked ?? (() => false), centre = this.centre(world);
+    const events = [], c = this.config, centre = this.centre(world);
     for (const agent of this.agents) {
       if (agent.downUntil && now >= agent.downUntil) {
         agent.downUntil = 0;
         agent.health = 100;
         events.push({ type: 'up', agent: agent.id });
       }
+      if (agent.inside && !world.indoors) { // the buildings went with the walk (the player got in the car): out where they stand
+        agent.inside = null;
+        agent.goal = null;
+      }
     }
-    if (this.phase === 'chase' && (apart(this.hunting, this.hunted) <= c.closeIn || now >= this.until)) events.push(this.begin('confront', now));
-    else if (this.phase === 'part' && now >= this.until) events.push(this.begin('chase', now));
-    else if (this.phase === 'confront' && now >= this.until) {
+    const together = sameSpace(this.hunting, this.hunted) && !world.sightBlocked?.(this.hunting, this.hunted);
+    if (this.phase === 'chase' && ((together && apart(this.hunting, this.hunted) <= c.closeIn) || now >= this.until)) events.push(this.begin('confront', now));
+    else if (this.phase === 'part' && now >= this.until) {
+      events.push(this.begin('chase', now));
+      if (!this.hunted.goal) this.decide(this.hunted, world);
+    } else if (this.phase === 'confront' && now >= this.until) {
       this.round++;
       this.hunter = 1 - this.hunter;
-      for (const agent of this.agents) events.push(...this.arm(agent));
+      for (const agent of this.agents) {
+        agent.goal = null;
+        events.push(...this.arm(agent));
+      }
       events.push(this.begin('part', now));
+      this.decide(this.hunted, world);
     }
     for (const agent of this.agents) {
       if (agent.downUntil) { stand(agent); continue; }
+      const blocked = world.blocked ? (x, y) => world.blocked(x, y, agent) : () => false;
       const other = this.agents.find((one) => one !== agent), fromAnchor = apart(agent, centre);
       if (fromAnchor > c.teleportBeyond) {
         this.placeNear(agent, world, this.random() * 360);
         events.push({ type: 'teleport', agent: agent.id, metres: Math.round(fromAnchor) });
         continue;
       }
-      if (fromAnchor > c.catchUpBeyond) {
+      if (!agent.inside && fromAnchor > c.catchUpBeyond) {
         if (!agent.catchingUp) events.push({ type: 'catchUp', agent: agent.id, metres: Math.round(fromAnchor) });
         agent.catchingUp = true;
+        agent.goal = null;
         moveAgent(agent, centre.x - agent.x, centre.y - agent.y, c.catchUpSpeed, dt, blocked);
         continue;
       }
-      if (agent.catchingUp && fromAnchor < c.leash) agent.catchingUp = false;
+      if (agent.catchingUp && (fromAnchor < c.leash || agent.inside)) agent.catchingUp = false;
       if (agent.catchingUp) {
         moveAgent(agent, centre.x - agent.x, centre.y - agent.y, c.catchUpSpeed, dt, blocked);
         continue;
       }
       const hunter = agent === this.hunting;
+      // In different places (a building, another floor): the hunter goes after them, the hunted keeps to its plan.
+      if (!sameSpace(agent, other)) {
+        if (hunter && this.phase !== 'part') this.travel(agent, other, this.phase === 'chase' ? c.huntSpeed : c.runSpeed, dt, now, world, events, blocked);
+        else if (hunter) stand(agent);
+        else this.preyMove(agent, other, this.phase === 'confront' ? c.walkSpeed : c.runSpeed, dt, now, world, events, blocked, centre);
+        continue;
+      }
       // The player in the line of fire: hold it and step aside, the hunter one way and the hunted the other.
-      const inTheWay = c.holdFireWithin > 0 && offLine(world.anchor, agent, other) < c.holdFireWithin;
+      const inTheWay = c.holdFireWithin > 0 && sameSpace(agent, { inside: world.playerInside ?? null }) && offLine(world.anchor, agent, other) < c.holdFireWithin;
       if (inTheWay && this.phase !== 'part') {
         if (!agent.holding) events.push({ type: 'hold', agent: agent.id });
         agent.holding = true;
@@ -227,7 +256,7 @@ export class Duel {
         if (!agent.unseen) events.push({ type: 'noSight', agent: agent.id });
         agent.unseen = true;
         if (hunter) moveAgent(agent, other.x - agent.x, other.y - agent.y, this.phase === 'chase' ? c.huntSpeed : c.runSpeed, dt, blocked);
-        else { const way = this.flee(agent, other, centre); moveAgent(agent, way.x, way.y, c.walkSpeed, dt, blocked); }
+        else this.preyMove(agent, other, c.walkSpeed, dt, now, world, events, blocked, centre);
         continue;
       }
       agent.unseen = false;
@@ -235,7 +264,7 @@ export class Duel {
         stand(agent, other.x, other.y);
         events.push(...this.shootAt(agent, other, now, c.accuracy, true));
       } else if (this.phase === 'chase' && hunter) {
-        const way = this.leashed(agent, other.x - agent.x, other.y - agent.y, centre);
+        const way = agent.inside ? { x: other.x - agent.x, y: other.y - agent.y } : this.leashed(agent, other.x - agent.x, other.y - agent.y, centre);
         if (apart(agent, other) > c.closeIn * 0.8) moveAgent(agent, way.x, way.y, c.huntSpeed, dt, blocked);
         else stand(agent, other.x, other.y);
         if (now >= agent.nextShotAt) {
@@ -246,12 +275,98 @@ export class Duel {
         }
       } else if (hunter) { // parting: the hunter waits, turning to watch
         stand(agent, other.x, other.y);
-      } else {
-        const way = this.flee(agent, other, centre);
-        moveAgent(agent, way.x, way.y, c.runSpeed, dt, blocked);
-      }
+      } else this.preyMove(agent, other, c.runSpeed, dt, now, world, events, blocked, centre);
     }
     return events;
+  }
+
+  // Where the hunted means to go next, when a chase or a parting begins: into a building nearby, up or down its stairs, or back out.
+  decide(prey, world) {
+    const c = this.config, ground = world.ground ?? 1, roll = this.random();
+    prey.goal = null;
+    if (!world.indoors) return;
+    if (!prey.inside) {
+      if (roll >= c.enterChance) return;
+      const refuge = world.refuge?.(prey, c.refugeWithin, this.centre(world), c.leash);
+      if (refuge) prey.goal = { inside: { key: refuge.key, level: ground } };
+      return;
+    }
+    const floors = world.stairs?.(prey.inside.key)?.floors ?? ground, level = prey.inside.level;
+    if (level < floors && roll < c.upstairsChance) prey.goal = { inside: { key: prey.inside.key, level: level + 1 } };
+    else if (level > ground && roll < c.upstairsChance + c.downstairsChance) prey.goal = { inside: { key: prey.inside.key, level: level - 1 } };
+    else if (roll > 1 - c.leaveChance) prey.goal = { inside: null };
+  }
+
+  // The hunted on the move: towards its goal if it has one, else away from the hunter.
+  preyMove(agent, hunter, speed, dt, now, world, events, blocked, centre) {
+    if (agent.goal) {
+      if (this.travel(agent, agent.goal, speed, dt, now, world, events, blocked)) agent.goal = null;
+      return;
+    }
+    if (agent.inside) moveAgent(agent, agent.x - hunter.x, agent.y - hunter.y, speed, dt, blocked); // the walls keep them in
+    else {
+      const way = this.flee(agent, hunter, centre);
+      moveAgent(agent, way.x, way.y, speed, dt, blocked);
+    }
+  }
+
+  // A step towards goal: { inside: { key, level } or null, x, y }, x and y optional. Out through a wall, in through one, or up and down the stairs,
+  // the way the player goes. True once the agent is in the same place as the goal.
+  travel(agent, goal, speed, dt, now, world, events, blocked) {
+    const here = agent.inside, there = goal.inside ?? null, ground = world.ground ?? 1;
+    if (sameSpace(agent, goal)) {
+      if (goal.x !== undefined) moveAgent(agent, goal.x - agent.x, goal.y - agent.y, speed, dt, blocked);
+      return true;
+    }
+    if (here && (!there || there.key !== here.key)) {
+      if (here.level > ground) return this.climb(agent, -1, speed, dt, now, world, events, blocked);
+      const wall = world.wallPoint?.(here.key, agent);
+      if (!wall || apart(agent, wall) < EXIT_REACH) {
+        const out = world.exit?.(here.key, agent);
+        if (out) Object.assign(agent, out);
+        agent.inside = null;
+        events.push({ type: 'leave', agent: agent.id, key: here.key });
+        return sameSpace(agent, goal);
+      }
+      moveAgent(agent, wall.x - agent.x, wall.y - agent.y, speed, dt, blocked);
+      return false;
+    }
+    if (!here) {
+      const spot = world.enter?.(there.key, agent);
+      if (spot) {
+        Object.assign(agent, spot);
+        agent.inside = { key: there.key, level: ground };
+        events.push({ type: 'enter', agent: agent.id, key: there.key });
+        return sameSpace(agent, goal);
+      }
+      const wall = world.wallPoint?.(there.key, agent);
+      if (wall) moveAgent(agent, wall.x - agent.x, wall.y - agent.y, speed, dt, blocked);
+      else stand(agent);
+      return false;
+    }
+    return this.climb(agent, Math.sign(there.level - here.level), speed, dt, now, world, events, blocked);
+  }
+
+  // To the stairs, then a floor up or down.
+  climb(agent, dir, speed, dt, now, world, events, blocked) {
+    const ground = world.ground ?? 1, stairs = world.stairs?.(agent.inside.key);
+    if (!stairs) {
+      if (dir < 0) agent.inside = { ...agent.inside, level: ground }; // nothing to climb down: shouldn't happen, but never strand them
+      else stand(agent);
+      return false;
+    }
+    if (!world.atStairs?.(agent.inside.key, agent)) {
+      moveAgent(agent, stairs.x - agent.x, stairs.y - agent.y, speed, dt, blocked);
+      return false;
+    }
+    stand(agent);
+    if (now < (agent.stairsReadyAt ?? 0)) return false;
+    const level = Math.max(ground, Math.min(stairs.floors, agent.inside.level + dir));
+    agent.stairsReadyAt = now + STAIRS_MS;
+    if (level === agent.inside.level) return false;
+    agent.inside = { ...agent.inside, level };
+    events.push({ type: 'stairs', agent: agent.id, key: agent.inside.key, level, up: dir > 0 });
+    return false;
   }
 
   // Away from the hunter and round the anchor, rather than straight off to the edge of the leash.
@@ -321,6 +436,9 @@ export function describe(event, names, outcome = null) {
       if (event.phase === 'part') return `Round ${event.round + 1}: ${who(event.hunted)} breaks away, ${who(event.hunter)} waits ${event.seconds.toFixed(1)} s`;
       if (event.phase === 'chase') return `${who(event.hunter)} chases ${who(event.hunted)} (${Math.round(event.metres)} m apart)`;
       return `${who(event.hunter)} corners ${who(event.hunted)} at ${Math.round(event.metres)} m. Standoff for ${event.seconds.toFixed(1)} s`;
+    case 'enter': return `${who(event.agent)} goes into ${event.what ?? 'a building'}`;
+    case 'leave': return `${who(event.agent)} comes out of ${event.what ?? 'the building'}`;
+    case 'stairs': return `${who(event.agent)} takes the stairs ${event.up ? 'up' : 'down'} to floor ${event.level}${event.what ? ` of ${event.what}` : ''}`;
     case 'noSight': return `${who(event.agent)} can't see past a building and moves`;
     case 'hold': return `${who(event.agent)} holds fire: you're in the way`;
     case 'reload': return `${who(event.agent)} reloads the ${gun(event.weapon)}`;

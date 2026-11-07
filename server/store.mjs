@@ -65,6 +65,11 @@ export class WorldStore {
   }
 
   // null puts it back to what the files say.
+  // Everything that's happened to the world's places: buildings and what's in them, things left about, cars, fires and changed numbers. Members, their bags and the clock stay.
+  resetWorld() {
+    this.transaction(() => { for (const table of ['floors', 'buildings', 'drops', 'cars', 'fires', 'overrides']) this.db.prepare(`DELETE FROM ${table}`).run(); });
+  }
+
   setOverride(path, value) {
     if (value === null) this.db.prepare('DELETE FROM overrides WHERE path = ?').run(path);
     else this.db.prepare('INSERT OR REPLACE INTO overrides (path, value) VALUES (?, ?)').run(path, value);

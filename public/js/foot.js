@@ -271,9 +271,7 @@ export class Foot {
     }
     const id = building.buildingId;
     if (plan.floors > GROUND_FLOOR && plan.core === undefined) {
-      plan.core = coreOf(ownFrame(building.pieces, this.origin, id), plan, furniture.models, dice(hashText(`${id}:core`)));
-      if (!plan.core) plan.floors = GROUND_FLOOR; // too narrow for stairs, so what can be reached is all there is
-      this.saved.saveIndex();
+      this.ensureCore(building);
       if (!furnished && !plan.core) return null;
     }
     const cache = building.pieces[0].furnishing ||= new Map(), known = cache.get(this.level);
@@ -674,6 +672,76 @@ export class Foot {
     return '';
   }
 
+  // Where the stairs and lift stand, worked out once per building and saved in its plan. False if it has none, or the models aren't here yet.
+  ensureCore(building) {
+    const { plan } = building, id = building.buildingId;
+    if (!plan || plan.floors <= GROUND_FLOOR) return false;
+    if (plan.core === undefined) {
+      if (!furniture) {
+        this.loadFurniture();
+        return false;
+      }
+      plan.core = coreOf(ownFrame(building.pieces, this.origin, id), plan, furniture.models, dice(hashText(`${id}:core`)));
+      if (!plan.core) plan.floors = GROUND_FLOOR; // too narrow for stairs, so what can be reached is all there is
+      this.saved.saveIndex();
+    }
+    return !!plan.core;
+  }
+
+  // --- For agents (agentsView.js), in metres from this walk's origin. A building is its first piece, as walker.inside is. ---
+
+  // The building at a spot: { building, key, open, floors }. Null outdoors; key null while it's still being worked out.
+  agentBuilding(x, y) {
+    const piece = this.place.footprintAt(x, y);
+    if (!piece) return null;
+    const plan = this.planOf(piece);
+    if (!plan || !piece.pieces) return { building: piece, key: null, open: false, floors: GROUND_FLOOR };
+    const building = piece.pieces[0];
+    return { building, key: piece.buildingId, open: !isLocked(plan) && !this.burntOut?.(piece), floors: plan.floors };
+  }
+
+  // Where the stairs are, or null.
+  agentStairs(building) {
+    if (!this.ensureCore(building)) return null;
+    const part = building.plan.core.parts.find((one) => one.item === 'stairs');
+    return part ? buildingFrame(building.pieces, building.plan.core.axis).toWorld(part.u, part.v) : null;
+  }
+
+  agentAtStairs(building, x, y) {
+    if (!furniture || !building.plan?.core) return false;
+    return coreNear(building.plan, buildingFrame(building.pieces, building.plan.core.axis), furniture.models, x, y) === 'stairs';
+  }
+
+  // The nearest point on a building's outer walls.
+  agentWallPoint(building, x, y) {
+    let best = null, bestDist = Infinity;
+    for (const piece of building.pieces || [building]) {
+      for (const w of this.place.walls(piece)) {
+        const dx = w.bx - w.ax, dy = w.by - w.ay, t = Math.max(0, Math.min(1, ((x - w.ax) * dx + (y - w.ay) * dy) / (dx * dx + dy * dy || 1)));
+        const px = w.ax + dx * t, py = w.ay + dy * t, d = Math.hypot(x - px, y - py);
+        if (d < bestDist) { best = { x: px, y: py }; bestDist = d; }
+      }
+    }
+    return best;
+  }
+
+  // Through the wall, the way L takes the player: the spot just inside, if one of this building's walls is within reach. Else null.
+  agentEnter(building, x, y) {
+    const near = buildingWithin({ x, y }, this.world);
+    return near && (near.building.pieces || [near.building]).includes(building) ? near.spot : near && near.building.buildingId === building.buildingId ? near.spot : null;
+  }
+
+  // The nearest clear spot outside.
+  agentExit(building, x, y) {
+    const someone = { x, y, inside: building, outside: null };
+    return leaveBuilding(someone, this.world) ? { x: someone.x, y: someone.y } : null;
+  }
+
+  // The walls and furniture of a floor, known only while the player is on it, as only that floor is laid out.
+  agentRoomWalls(key, level) {
+    return this.walker.inside?.buildingId === key && this.level === level ? this.world.inner?.walls ?? null : null;
+  }
+
   // The stairs or lift within reach, or null.
   coreHere() {
     const building = this.walker.inside;
@@ -764,9 +832,12 @@ export class Foot {
   // Those on this floor, placed by where they say they are in the building's own frame.
   othersInRoom() {
     const building = this.walker.inside, axis = this.room?.furnishing?.record?.axis;
-    if (!building?.buildingId || axis === undefined || !this.roomPeople) return [];
-    const frame = buildingFrame(building.pieces, axis);
-    return this.roomPeople(building.buildingId, this.level).map(({ member, place }) => ({ member, place, at: frame.toWorld(place.u, place.v) }));
+    if (!building?.buildingId) return [];
+    const people = this.roomPeople && axis !== undefined ? this.roomPeople(building.buildingId, this.level).map(({ member, place }) => {
+      const frame = buildingFrame(building.pieces, axis);
+      return { member, place, at: frame.toWorld(place.u, place.v) };
+    }) : [];
+    return this.roomAgents ? people.concat(this.roomAgents(building.buildingId, this.level)) : people; // agents give `at` themselves
   }
 
   drawOthers(sized, viewProj) {

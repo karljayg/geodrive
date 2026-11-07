@@ -236,7 +236,7 @@ export class Room {
     const client = connection.client;
     if (!client || !message || typeof message !== 'object') return;
     const answer = (result) => { if (message.id !== undefined) client.send({ t: result.why ? 'no' : 'ok', id: message.id, ...result }); };
-    const handler = { invite: 'makeInvite', setBackup: 'chooseBackup', say: 'say', sleep: 'sleep', save: 'savePlayer', where: 'where', area: 'area', claimPlan: 'claimPlan', claimFloor: 'claimFloor', floorOp: 'floorOp', switchesOn: 'switchesOn', dropAdd: 'dropAdd', dropTake: 'dropTake', getIn: 'getIn', getOut: 'getOut', carStore: 'carStore', plantCar: 'plantCar', bump: 'bump', crash: 'crash', shot: 'shot', down: 'down', slide: 'slide', speak: 'speak', carWear: 'carWear', succumb: 'succumb', tune: 'tune', setLives: 'setLives', spawnCar: 'spawnCar', setHour: 'setHour', repairCar: 'repairCar', testRejoin: 'testRejoin' }[message.t];
+    const handler = { invite: 'makeInvite', setBackup: 'chooseBackup', say: 'say', sleep: 'sleep', save: 'savePlayer', where: 'where', area: 'area', claimPlan: 'claimPlan', claimFloor: 'claimFloor', floorOp: 'floorOp', switchesOn: 'switchesOn', dropAdd: 'dropAdd', dropTake: 'dropTake', getIn: 'getIn', getOut: 'getOut', carStore: 'carStore', plantCar: 'plantCar', bump: 'bump', crash: 'crash', shot: 'shot', down: 'down', slide: 'slide', speak: 'speak', carWear: 'carWear', succumb: 'succumb', tune: 'tune', setLives: 'setLives', spawnCar: 'spawnCar', setHour: 'setHour', repairCar: 'repairCar', testRejoin: 'testRejoin', resetWorld: 'resetWorld' }[message.t];
     if (!handler) return answer({ why: 'unknown' });
     answer(this[handler](client, message) ?? {});
   }
@@ -555,6 +555,19 @@ export class Room {
     this.retune();
     if (clock) this.tellClock();
     this.tellAll({ t: 'overrides', overrides: this.store.overrides() });
+    return {};
+  }
+
+  // Puts the world's places back as new for everyone (see Store.resetWorld). Each browser starts again when told.
+  resetWorld(client) {
+    if (!this.mayTest(client)) return { why: 'not-allowed' };
+    this.settleClock(this.clients.size > 0); // the hour so far, at the old rate
+    this.store.resetWorld();
+    for (const other of this.clients.values()) other.car = null;
+    this.retune();
+    this.tellClock(); // a changed clock rate goes back too
+    this.tellAll({ t: 'overrides', overrides: this.store.overrides() });
+    this.tellAll({ t: 'worldReset', by: client.id });
     return {};
   }
 

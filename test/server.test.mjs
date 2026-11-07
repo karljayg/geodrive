@@ -564,6 +564,15 @@ test('an override is kept, told to everyone, and used by that world only', () =>
   await karl.next((m) => m.t === 'overrides' && !('world.clockRate' in m.overrides));
 }));
 
+test('a world reset clears its overrides and tells everyone', () => harness(async ({ create, invited }) => {
+  const karl = await create(), ann = await invited(karl, 'Ann');
+  await karl.ask({ t: 'tune', path: 'world.clockRate', value: 60 });
+  await ann.next((m) => m.t === 'overrides' && m.overrides['world.clockRate'] === 60);
+  assert.equal((await karl.ask({ t: 'resetWorld' })).t, 'ok');
+  await ann.next((m) => m.t === 'overrides' && !('world.clockRate' in m.overrides));
+  assert.equal((await ann.next((m) => m.t === 'worldReset')).by, karl.welcome.you.id);
+}));
+
 test('anyone\'s lives can be set and reset, and none ends someone', () => harness(async ({ create, invited }) => {
   const karl = await create(), ann = await invited(karl, 'Ann'), id = ann.welcome.you.id;
   assert.equal((await karl.ask({ t: 'setLives', member: id, lives: 2 })).lives, 2);
