@@ -224,20 +224,25 @@ export class TestWindows {
     hour.addEventListener('input', () => { hourShown.textContent = hour.value; this.calls.setHour(hour.valueAsNumber); });
     const lat = make('input', { type: 'text', placeholder: 'Latitude', className: 'grow' }), lng = make('input', { type: 'text', placeholder: 'Longitude', className: 'grow' });
     const people = make('select', { ariaLabel: 'Go to someone' });
-    for (const box of [lat, lng]) box.addEventListener('keydown', (e) => { if (e.key === 'Escape') box.blur(); });
+    let typed = false; // someone's own place stays until Go or Here
+    for (const box of [lat, lng]) { box.addEventListener('keydown', (e) => { if (e.key === 'Escape') box.blur(); }); box.addEventListener('input', () => { typed = true; }); }
+    const here = () => { const { lat: a, lng: b } = this.calls.where(); lat.value = a.toFixed(6); lng.value = b.toFixed(6); typed = false; };
     const refresh = () => {
+      if (!typed && document.activeElement !== lat && document.activeElement !== lng) here(); // the current place, every 10 s while open
+
       for (const [key, { slider, figure }] of statBoxes) {
         if (document.activeElement === slider) continue;
         slider.value = this.calls.stat(key);
         figure.textContent = Math.round(this.calls.stat(key));
       }
       if (document.activeElement !== hour) { hour.value = this.calls.hour(); hourShown.textContent = hour.value; }
-      if (shared) people.replaceChildren(make('option', { value: '', textContent: 'Someone…' }), ...this.calls.peopleWithPlaces().map(({ id, name }) => make('option', { value: id, textContent: name })));
+      const chosen = people.value;
+      if (shared && document.activeElement !== people) people.replaceChildren(make('option', { value: '', textContent: 'Someone…' }), ...this.calls.peopleWithPlaces().map(({ id, name }) => make('option', { value: id, textContent: name, selected: id === chosen })));
     };
-    const here = () => { const { lat: a, lng: b } = this.calls.where(); lat.value = a.toFixed(6); lng.value = b.toFixed(6); };
     const go = async (a, b) => {
       if (!Number.isFinite(a) || !Number.isFinite(b) || Math.abs(a) > 90 || Math.abs(b) > 180) { status.textContent = 'That isn\'t a place.'; return; }
       status.textContent = await this.calls.teleport(a, b);
+      typed = false;
     };
     const body = [
       make('h4', { textContent: 'Needs' }), ...stats,
@@ -248,7 +253,7 @@ export class TestWindows {
       ...(shared ? [make('h4', { textContent: 'Dying' }), row(button('Die now (loses a life)', () => this.calls.dieNow()))] : []),
       status,
     ];
-    return { title: 'Set up a scene', refresh, body: [make('div', { className: 'scroll' }, ...body)] };
+    return { title: 'Set up a scene', every: 10000, refresh, body: [make('div', { className: 'scroll' }, ...body)] };
   }
 
   appear() {
