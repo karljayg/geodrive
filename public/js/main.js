@@ -3343,6 +3343,16 @@ function notice(message, hideAfter = 0) {
 }
 window.gm_authFailure = () => notice('Google Maps rejected this API key. Check that the Maps JavaScript, Map Tiles, Elevation, Geocoding and Routes APIs and billing are on, and that the key allows this site in its HTTP referrer list.');
 
+function hasWebGL2() {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    gl?.getExtension('WEBGL_lose_context')?.loseContext(); // give the context back at once
+    return !!gl;
+  } catch (err) {
+    return false;
+  }
+}
+
 function loadGoogle(key, channel) {
   return new Promise((resolve, reject) => {
     window.__geoReady = resolve;
@@ -3996,6 +4006,11 @@ async function boot() {
     console.warn('config.json:', err);
   }
   if (!key || /^YOUR_/i.test(key)) return notice('No Google Maps key: copy config.example.json to config.json and set googleMapsApiKey.');
+  // Google's 3D map needs WebGL2; without it the script loads (a billed map load) only to show its own vague error.
+  if (!hasWebGL2()) {
+    console.warn('WebGL2 is not available, so the 3D map cannot start');
+    return notice('This browser has no WebGL2, which Google\'s 3D map needs. Turn on hardware acceleration (Chrome or Edge: Settings, System, "Use graphics acceleration when available"; Firefox: Settings, General, Performance), restart the browser and try again. If it still fails, update the browser and graphics drivers, or try another browser. chrome://gpu shows whether WebGL2 is on.');
+  }
   try {
     await loadGoogle(key, new URLSearchParams(location.search).get('v') || 'weekly');
     maps3d = await google.maps.importLibrary('maps3d');
