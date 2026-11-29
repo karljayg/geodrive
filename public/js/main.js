@@ -2988,12 +2988,8 @@ const testWindows = new TestWindows(world, {
   agentsView: () => agentsView,
   startAgents: () => startAgents(),
   stopAgents: () => stopAgents(),
-  agentsAtStart: () => settings.agentsAtStart,
-  setAgentsAtStart(on) {
-    settings.agentsAtStart = on;
-    el('agentsAtStart').checked = on;
-    saveSettings();
-  },
+  agentsOn: () => settings.agentsOn,
+  setAgentsOn: (on) => setAgentsOn(on),
 });
 const openTestWindow = (name) => {
   closeSettings();
@@ -3620,6 +3616,15 @@ function stopAgents() {
   agentsView?.stop();
   agentsView = null;
 }
+// The Settings switch: off by default. Turning it on starts them now (once the map is there) and at every load; off removes them.
+function setAgentsOn(on) {
+  settings.agentsOn = on;
+  el('agentsOn').checked = on;
+  saveSettings();
+  if (!on) stopAgents();
+  else if (!agentsView && map && testToolsAllowed()) startAgents();
+  testWindows.changed('agents');
+}
 // GAME.agents.duel with this browser's changes from Settings, Testing on top, read afresh each time so a slider shows at once.
 const agentConfig = new Proxy({}, { get: (_, key) => settings.agentTuning?.[key] ?? GAME.agents.duel[key] });
 const refreshAgentOptions = agentOptions(el('agentOptions'), {
@@ -3633,6 +3638,7 @@ const refreshAgentOptions = agentOptions(el('agentOptions'), {
     saveSettings();
   },
 });
+el('agentsOn').addEventListener('change', (e) => { e.currentTarget.blur(); setAgentsOn(e.currentTarget.checked); });
 el('stopAgents').addEventListener('click', (e) => { e.currentTarget.blur(); stopAgents(); testWindows.changed('agents'); });
 const agentHooks = {
   where: () => (foot ? foot.where() : pos),
@@ -4007,7 +4013,7 @@ async function boot() {
     el('map').replaceChildren(map);
     testView.attach({ map, maps3d, glbUrl });
     fx = new FireView({ maps3d, map, glbUrl });
-    if (settings.agentsAtStart && testToolsAllowed()) setTimeout(() => { if (!agentsView) startAgents(); }, AGENTS_AFTER);
+    if (settings.agentsOn && testToolsAllowed()) setTimeout(() => { if (!agentsView) startAgents(); }, AGENTS_AFTER);
     if (maps3d.Model3DElement && world.rules.ownCar) {
       model = new maps3d.Model3DElement({ position: { ...pos, altitude: 0 }, altitudeMode: 'RELATIVE_TO_GROUND', orientation: { heading: car.heading, tilt: 0, roll: 0 }, scale: carSize() });
       map.append(model);

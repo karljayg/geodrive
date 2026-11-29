@@ -32,7 +32,7 @@ export const DEFAULTS = {
   chickenEvery: 1200, // m along a road; matches GAME.chicken.every
   rabbitEvery: 1200, // m along a road; matches GAME.rabbit.every
   radioOn: false,
-  agentsAtStart: true, // the Agents window: two who duel near the player from the start (agentsView.js)
+  agentsOn: false, // the two agents who duel near the player (agentsView.js), on from each load when ticked; renamed from agentsAtStart so browsers that saved it on start off
   agentTuning: {}, // this browser's changes to GAME.agents.duel, from Settings, Testing
   radioStation: { id: 'a4d806b2-8d6a-4cd1-9000-3224e106a0bb', name: 'HOT 995 - WIHT-FM 99.5 Washington', url: 'https://stream.revma.ihrhls.com/zc2509', band: 'FM', frequency: 99.5, local: true },
 };

@@ -351,14 +351,14 @@ export class TestWindows {
   agents() {
     const status = make('div', { className: 'agentStatus' }), log = make('div', { className: 'agentLog' }), atStart = make('input', { type: 'checkbox' });
     let shownUpTo = 0, view = null;
-    atStart.checked = this.calls.agentsAtStart();
-    atStart.addEventListener('change', () => { this.calls.setAgentsAtStart(atStart.checked); atStart.blur(); });
+    atStart.checked = this.calls.agentsOn();
+    atStart.addEventListener('change', () => { this.calls.setAgentsOn(atStart.checked); atStart.blur(); });
     const pause = button('Pause', () => { if (view) { view.paused = !view.paused; refresh(); } });
     const refresh = () => {
       const now = this.calls.agentsView();
       if (now !== view) { view = now; shownUpTo = 0; log.replaceChildren(); }
       pause.textContent = view?.paused ? 'Resume' : 'Pause';
-      if (document.activeElement !== atStart) atStart.checked = this.calls.agentsAtStart();
+      if (document.activeElement !== atStart) atStart.checked = this.calls.agentsOn();
       const rows = view?.status() ?? [];
       status.replaceChildren(make('div', { textContent: view?.agents?.length ? `Phase: ${view.phase}${view.paused ? ' (paused)' : ''}` : 'No agents. Press Start.' }),
         ...rows.map(({ name, colour, text }) => make('div', {}, make('b', { textContent: `${name} `, style: `color:${colour}` }), text)));
@@ -371,7 +371,7 @@ export class TestWindows {
       if (atBottom) log.scrollTop = log.scrollHeight;
     };
     const controls = row(button('Start', () => { this.calls.startAgents(); refresh(); }, 'primary'), pause, button('Remove', () => { this.calls.stopAgents(); refresh(); }), button('Clear log', () => log.replaceChildren()));
-    return { title: 'Agents', side: true, every: 250, refresh, body: [controls, make('label', {}, atStart, ' Start them when the game loads'), status, log] };
+    return { title: 'Agents', side: true, every: 250, refresh, body: [controls, make('label', {}, atStart, ' On (now and at each load)'), status, log] };
   }
 
   async commitAppear(spec, value, status) {
