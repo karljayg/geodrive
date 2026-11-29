@@ -658,3 +658,42 @@ test('shooting a building makes it smoke and then burn, for everyone, and others
   const late = await invited(karl, 'Ann');
   assert.equal(late.welcome.fires[0].id, house.id, 'someone arriving later sees it burning too');
 }));
+
+const AGENT_LOOK = { figure: 'female', colours: { skin: '#e0ac69', jacket: '#1e5bd8', jeans: '#3b3f4a', shoes: '#f2f2f2', hair: '#d9b25a' } };
+const AGENTS = [{ id: 'agent0', name: 'Red', ...LOOK }, { id: 'agent1', name: 'Blue', ...AGENT_LOOK }];
+const placeAt = (player, lat, lng) => player.socket.send(packPresence({ player: 1, seq: 1, lat, lng, heading: 0, speed: 0, flags: FLAGS.onFoot, gait: 0 }));
+const settle = () => new Promise((r) => setTimeout(r, 50));
+
+test('one person\'s agents are seen by the others, with their places and shots, and go when they stop or leave', () => harness(async ({ create, invited }) => {
+  const karl = await create(), dana = await invited(karl, 'Dana');
+  placeAt(karl, 38.95, -77.45);
+  placeAt(dana, 38.9502, -77.45);
+  await settle();
+  assert.equal((await karl.ask({ t: 'agents', members: AGENTS })).why, undefined);
+  const told = await dana.next('agents');
+  assert.equal(told.by, karl.memberId);
+  assert.deepEqual(told.members.map((m) => m.name), ['Red', 'Blue']);
+  assert.equal((await dana.ask({ t: 'agents', members: AGENTS })).why, 'taken', 'one set a world');
+  assert.equal((await dana.ask({ t: 'agentsAt', at: [['agent0', 38.95, -77.45, 0, 0, 1, null, null]] })).why, 'not-yours');
+
+  karl.send({ t: 'agentsAt', at: [['agent0', 38.9501, -77.4501, 45, 3, 1, null, null], ['agent5', 1, 1, 0, 0, 0, null, null], ['agent1', 38.95, -77.45, 0, 0, 1, '12_34', 2]] });
+  const places = await dana.next('agentsAt');
+  assert.deepEqual(places.at.map((row) => row[0]), ['agent0', 'agent1'], 'not one that isn\'t theirs');
+  assert.equal(places.at[1][6], '12_34');
+
+  assert.equal((await karl.ask({ t: 'agentShot', weapon: 'Handgun', lat: 38.9501, lng: -77.4501, endLat: 38.9502, endLng: -77.4502, heading: 90 })).why, undefined);
+  const shot = await dana.next('agentGunshot');
+  assert.equal(shot.by, karl.memberId);
+  assert.ok(typeof shot.sound === 'string');
+  assert.equal((await karl.ask({ t: 'agentShot', weapon: 'Handgun', lat: 39.5, lng: -77.45, endLat: 39.5, endLng: -77.45 })).why, 'far', 'not far from the one running them');
+  assert.equal((await karl.ask({ t: 'agentShot', weapon: 'Banana', lat: 38.95, lng: -77.45, endLat: 38.95, endLng: -77.45 })).why, 'bad');
+
+  karl.send({ t: 'agents', members: null });
+  assert.equal((await dana.next('agents')).members, null);
+  assert.equal((await dana.ask({ t: 'agents', members: AGENTS })).why, undefined, 'free once stopped');
+  assert.equal((await karl.next('agents')).by, dana.memberId);
+  const newcomer = await invited(karl, 'Lee');
+  assert.equal(newcomer.welcome.agents.by, dana.memberId, 'someone joining is told whose are here');
+  await dana.quit();
+  assert.equal((await karl.next('agents')).members, null, 'gone with the one running them');
+}));

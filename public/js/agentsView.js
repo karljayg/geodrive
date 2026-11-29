@@ -7,6 +7,7 @@ import { typeName } from './buildings.js';
 import { PeopleView } from './peopleView.js';
 import { FLAGS } from './protocol.js';
 import { GAME } from './gameConfig.js';
+import { packAgentPlace } from './agentsShared.js';
 
 const LOG_KEPT = 400;
 const REBASE_BEYOND = 2000;     // m from the origin before it moves, so metres stay small
@@ -23,7 +24,7 @@ const GROUND_FLOOR = 1;         // as in foot.js
 export class AgentsView {
   // hooks, all optional: where() the player's { lat, lng }; player() { lat, lng, onFoot, inside, inCar }; foot() the walk (foot.js), whose buildings agents can go into; animals() hitList()s; killAnimal(id) → body;
   // solidAt(lat, lng) → something truthy for a building; shootBuilding(solid, spec, lat, lng) → a note; hurtPlayer(spec, name) → a note; hitCar(spec, name) → a note;
-  // fx() the FireView; sound(name, volume); perf(type, detail) for the performance log; onLine(line) for each new log line.
+  // fx() the FireView; sound(name, volume); perf(type, detail) for the performance log; onLine(line) for each new log line; fired(shot) for each shot, to tell a shared world.
   constructor({ maps3d, map, glbUrl, hooks = {}, config = GAME.agents.duel, Behaviour = Duel, prefix = 'agent' }) {
     Object.assign(this, { maps3d, map, glbUrl, hooks, config, Behaviour, prefix });
     this.lines = [];
@@ -220,6 +221,8 @@ export class AgentsView {
     }
     if (outcome?.kind === 'agent' && outcome.id !== event.target) this.handle(this.brain.struck(event, this.agents.find((agent) => agent.id === outcome.id), now), now);
     const from = fromLocal(this.origin, event.from.x, event.from.y), heard = sameSpace({ inside }, { inside: playerInside }) ? 1 : MUFFLED;
+    const end = fromLocal(this.origin, stop.x, stop.y);
+    this.hooks.fired?.({ weapon: spec.item, ...from, endLat: end.lat, endLng: end.lng, heading: shooter?.heading ?? 0, building: inside?.key ?? null, floor: inside ? inside.level : null });
     if (!inside) this.hooks.fx?.()?.shot({ ...from, heading: shooter?.heading }, fromLocal(this.origin, stop.x, stop.y)); // the map's flash and streak; indoors there's only the sound
     const here = this.hooks.where(), away = Math.hypot(...Object.values(toLocal(here, from.lat, from.lng)));
     if (away < this.config.soundWithin) this.hooks.sound?.(spec.sound || 'gunshot', heard * Math.min(1, FULL_VOLUME_WITHIN / Math.max(away, 1)));
@@ -257,6 +260,15 @@ export class AgentsView {
 
   get phase() { return this.brain ? `${this.brain.phase}, round ${this.brain.round + 1}` : 'none'; }
 
+  // Who they are and where, for a shared world (agentsShared.js).
+  members() {
+    return (this.agents ?? []).map((agent) => ({ id: agent.id, name: agent.name, ...agent.look }));
+  }
+
+  places() {
+    return (this.agents ?? []).map((agent) => packAgentPlace({ id: agent.id, ...fromLocal(this.origin, agent.x, agent.y), heading: agent.heading, gait: agent.frame, flags: FLAGS.onFoot, building: agent.inside?.key ?? null, floor: agent.inside?.level ?? null }));
+  }
+
   // What PeopleView asks of a world's people, answered from the agents.
   asPeople() {
     const view = this, member = (agent) => ({ id: agent.id, name: agent.name, figure: agent.look.figure, colours: agent.look.colours, online: true, lives: 1 });
@@ -270,5 +282,21 @@ export class AgentsView {
         return { ...fromLocal(this.origin, agent.x, agent.y), heading: agent.heading, gait: agent.frame, flags: FLAGS.onFoot | (agent.inside ? FLAGS.indoors : 0) };
       },
     };
+  }
+}
+
+// Someone else's agents in a shared world (HeardAgents in agentsShared.js): drawn on the map like players, and in a room on the player's floor.
+export class HeardAgentsView {
+  constructor({ maps3d, map, glbUrl, heard }) {
+    this.heard = heard;
+    this.people = new PeopleView({ maps3d, map, people: heard.asPeople(), glbUrl, cars: NO_CARS, mine: () => null });
+  }
+
+  tick(viewer, now) {
+    this.people.update(viewer, now);
+  }
+
+  inRoom(key, level, foot, now = performance.now()) {
+    return this.heard.inRoom(key, level, now).map(({ member, place, lat, lng }) => ({ member, place, at: foot.localOf(lat, lng) }));
   }
 }

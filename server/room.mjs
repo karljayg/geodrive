@@ -7,6 +7,7 @@ import { cleanCar, cleanStorage } from '../public/js/worldCars.js';
 import { carDamageAt, coastDistance, coastPlace, conditionLeft, drivable, healthLossHit, healthLossInCar, healthLossStrike } from '../public/js/carDamage.js';
 import { buildingStage, cleanFireShape, fireReach, msPerHour, shootBuilding } from '../public/js/burning.js';
 import { LIVES_MOST, isTunable, okValue, testToolsAllowed, tunedCopy } from '../public/js/testTools.js';
+import { cleanAgentMembers, packAgentPlace, readAgentPlace } from '../public/js/agentsShared.js';
 import { applyFloorOp, cleanDrop, crashHoldsUp, carShot, crashOutcome, emptyFloorState, gunByItem, mergePlan, nextManagers, shotHoldsUp, shotWound, tileOfBuilding } from '../public/js/worldOps.js';
 
 const FAR = 3000;          // m; past this someone is only a dot on a phone
@@ -17,6 +18,10 @@ const FLOOR_MOST = 300;    // floors up or down
 const TILES_MOST = 200;    // that one person can be watching
 const DROPS_MOST = 5000;   // left around one world
 const CARS_MOST = 2000;    // spawned or touched, in one world
+const AGENT_MESSAGES = 10; // a second of agent places from the browser running them; it sends 5
+const AGENT_SHOTS = 20;    // a second of their shots, two guns at a fast rate
+const AGENT_ROWS_MOST = 16;  // rows in one message of agent places, before any are looked at
+const AGENTS_REACH = 1500; // m from the one running them that a shot of theirs may be
 const TRACK_KEPT = 5000;     // ms of where someone says they've been, to check a crash against
 const STARTING_HOUR = 8;   // a morning, so a new world doesn't begin in the dark
 const KEPT_FROM_TRIP = ['elapsed', 'moving', 'meters', 'fsdMeters', 'offRoadMeters', 'fsdSeconds', 'topSpeed', 'bridges', 'takeovers', 'signals']; // never an address or a town
@@ -37,6 +42,7 @@ export class Room {
     this.clockAt = now();          // when the saved hour was true
     this.world = store.world();
     this.crashes = new Map();      // a pair of ids: when they last crashed, as both games report the same one
+    this.agents = null;            // { by, members }: the computer-run people one browser is running, which everyone else sees (agentsShared.js). Never saved.
   }
 
   // What the files say with this world's overrides on top. this.game is GAME for this world, and this.config its world part. Saved overrides of a number since removed are ignored.
@@ -134,6 +140,7 @@ export class Room {
       old.replaced = true;
       old.send({ t: 'replaced' });
       old.close();
+      if (this.agents?.by === member.id) this.setAgents(old, null); // the old tab ran them, and the new one hasn't yet
     } else if (this.clients.size === 0) this.settleClock(false);
     const client = { ...connection, id: member.id, order: member.order, at: member.lat === null ? null : { lat: member.lat, lng: member.lng }, said: [], sentAt: new Map(), count: 0, countFrom: this.now(), asleep: false, tiles: new Set(), building: null, track: [], car: this.store.cars().find((car) => car.driver === member.id || car.seats?.includes(member.id))?.id ?? null };
     connection.client = client;
@@ -151,7 +158,7 @@ export class Room {
       t: 'welcome', you: { id: member.id, order: member.order, name: member.name, lives: member.lives, ...(secret ? { secret } : {}) },
       world: { id: world.id, name: world.name, mode: world.mode, creator: world.creator, owner: world.owner, backup: world.backup },
       members, clock: this.clock(), player: { pocket: player.pocket, vitals: player.vitals, trip: player.trip, lat: player.lat, lng: player.lng },
-      overrides: this.store.overrides(), chat: this.store.chatFor(member.id), near: this.appearNear(member.id), drops: this.store.drops(), cars: this.store.cars(), fires: this.store.fires(),
+      overrides: this.store.overrides(), chat: this.store.chatFor(member.id), near: this.appearNear(member.id), drops: this.store.drops(), cars: this.store.cars(), fires: this.store.fires(), agents: this.agents,
     };
   }
 
@@ -172,6 +179,7 @@ export class Room {
     const saved = client.at ? { lat: client.at.lat, lng: client.at.lng } : {};
     this.store.savePlayer(client.id, saved);
     this.driverLeft(client);
+    if (this.agents?.by === client.id) this.setAgents(client, null);
     this.store.touchMember(client.id, this.now());
     this.tellOthers(client.id, { t: 'member', member: publicMember(this.store.member(client.id), false) });
     this.tellClock();
@@ -236,7 +244,7 @@ export class Room {
     const client = connection.client;
     if (!client || !message || typeof message !== 'object') return;
     const answer = (result) => { if (message.id !== undefined) client.send({ t: result.why ? 'no' : 'ok', id: message.id, ...result }); };
-    const handler = { invite: 'makeInvite', setBackup: 'chooseBackup', say: 'say', sleep: 'sleep', save: 'savePlayer', where: 'where', area: 'area', claimPlan: 'claimPlan', claimFloor: 'claimFloor', floorOp: 'floorOp', switchesOn: 'switchesOn', dropAdd: 'dropAdd', dropTake: 'dropTake', getIn: 'getIn', getOut: 'getOut', carStore: 'carStore', plantCar: 'plantCar', bump: 'bump', crash: 'crash', shot: 'shot', down: 'down', slide: 'slide', speak: 'speak', carWear: 'carWear', succumb: 'succumb', tune: 'tune', setLives: 'setLives', spawnCar: 'spawnCar', setHour: 'setHour', repairCar: 'repairCar', testRejoin: 'testRejoin', resetWorld: 'resetWorld' }[message.t];
+    const handler = { invite: 'makeInvite', setBackup: 'chooseBackup', say: 'say', sleep: 'sleep', save: 'savePlayer', where: 'where', area: 'area', claimPlan: 'claimPlan', claimFloor: 'claimFloor', floorOp: 'floorOp', switchesOn: 'switchesOn', dropAdd: 'dropAdd', dropTake: 'dropTake', getIn: 'getIn', getOut: 'getOut', carStore: 'carStore', plantCar: 'plantCar', bump: 'bump', crash: 'crash', shot: 'shot', down: 'down', slide: 'slide', speak: 'speak', carWear: 'carWear', succumb: 'succumb', tune: 'tune', setLives: 'setLives', spawnCar: 'spawnCar', setHour: 'setHour', repairCar: 'repairCar', testRejoin: 'testRejoin', resetWorld: 'resetWorld', agents: 'runAgents', agentsAt: 'agentsAt', agentShot: 'agentShot' }[message.t];
     if (!handler) return answer({ why: 'unknown' });
     answer(this[handler](client, message) ?? {});
   }
@@ -341,6 +349,65 @@ export class Room {
     if (!Number.isFinite(closing) || closing < 0 || closing > 1000) return { why: 'bad' };
     other?.send({ t: 'bumped', by: client.id, closing });
     return {};
+  }
+
+  // --- Agents ---------------------------------------------------------------------------------------------------
+
+  // Someone starts their agents (members) or stops them (null). One set a world: whoever has them keeps them until they stop or go.
+  runAgents(client, { members }) {
+    if (members === null) {
+      if (this.agents?.by === client.id) this.setAgents(client, null);
+      return {};
+    }
+    if (this.agents && this.agents.by !== client.id) return { why: 'taken', by: this.agents.by };
+    const clean = cleanAgentMembers(members);
+    if (!clean) return { why: 'bad' };
+    this.setAgents(client, clean);
+    return {};
+  }
+
+  setAgents(client, members) {
+    this.agents = members ? { by: client.id, members } : null;
+    this.tellOthers(client.id, { t: 'agents', by: client.id, members });
+  }
+
+  // Where they are, passed on to everyone else as sent once checked.
+  agentsAt(client, { at }) {
+    if (this.agents?.by !== client.id) return { why: 'not-yours' };
+    if (!this.withinRate(client, 'agentCount', AGENT_MESSAGES)) return { why: 'fast' };
+    const ids = new Set(this.agents.members.map((member) => member.id));
+    const rows = Array.isArray(at) && at.length <= AGENT_ROWS_MOST ? at.map((row) => readAgentPlace(row, ids)).filter(Boolean).slice(0, ids.size).map(packAgentPlace) : [];
+    if (!rows.length) return { why: 'bad' };
+    this.tellOthers(client.id, { t: 'agentsAt', at: rows });
+    return {};
+  }
+
+  // One of their shots: heard by those near it, or on that floor. It hurts nobody else; the browser running them has dealt with what it met.
+  agentShot(client, { weapon, lat, lng, endLat, endLng, heading, building = null, floor = null }) {
+    if (this.agents?.by !== client.id) return { why: 'not-yours' };
+    const gun = typeof weapon === 'string' ? gunByItem(weapon) : null, okAt = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a) <= 90 && Math.abs(b) <= 180;
+    if (!gun || !okAt(lat, lng) || !okAt(endLat, endLng) || (building !== null && (!okBuilding(building) || !okFloor(floor)))) return { why: 'bad' };
+    if (!this.withinRate(client, 'agentShots', AGENT_SHOTS)) return { why: 'fast' };
+    const at = { lat, lng };
+    if (!client.at || metresApart(client.at, at) > AGENTS_REACH) return { why: 'far' };
+    const hear = Math.max(this.game.shots.hearMetres, this.game.agents?.duel?.soundWithin ?? 0);
+    const shot = { t: 'agentGunshot', by: client.id, lat, lng, endLat, endLng, heading: Number.isFinite(heading) ? heading : 0, sound: gun.sound, building, floor: building ? floor : null };
+    for (const other of this.clients.values()) {
+      if (other === client || !other.at) continue;
+      const sameFloor = building && building === other.building && floor === other.floor;
+      if (sameFloor || metresApart(other.at, at) <= hear) other.send(shot);
+    }
+    return {};
+  }
+
+  // Counts one of something per second for this person; false once there are more than most.
+  withinRate(client, name, most) {
+    const now = this.now(), from = `${name}From`;
+    if (!(now - (client[from] ?? -Infinity) < 1000)) {
+      client[from] = now;
+      client[name] = 0;
+    }
+    return ++client[name] <= most;
   }
 
   // A shot. Everyone near hears it. A hit counts only when the other person is about where it was aimed, and within that gun's range.

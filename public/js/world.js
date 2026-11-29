@@ -7,6 +7,7 @@ import { TripStore } from './session.js';
 import { Vitals } from './vitals.js';
 import { GAME } from './gameConfig.js';
 import { People, presenceRate } from './people.js';
+import { HeardAgents } from './agentsShared.js';
 import { applyOverrides } from './testTools.js';
 import { SharedBuildings, SharedCars, SharedDrops } from './sharedWorld.js';
 import { PROTOCOL, clockHour, packPresence, unpackPresence } from './protocol.js';
@@ -244,6 +245,7 @@ export class PrivateWorld extends World {
     this.drops = new SharedDrops(link, welcome.you.id, welcome.drops ?? []);
     this.cars = new SharedCars(link, welcome.you.id, welcome.cars ?? []);
     this.fires = new Map((welcome.fires ?? []).map((fire) => [fire.id, fire])); // buildings shot until they smoke or burn, kept by the server
+    this.agents = new HeardAgents(); // someone else's agents (agentsShared.js)
     this.accept(welcome);
     link.onMessage = (message) => this.heard(message);
     link.onBytes = (bytes) => {
@@ -273,7 +275,8 @@ export class PrivateWorld extends World {
     this.on?.tuned?.();
   }
 
-  accept({ members, clock, chat, world, overrides }) {
+  accept({ members, clock, chat, world, overrides, agents }) {
+    this.agents.set(agents?.by ?? null, agents?.members ?? null);
     this.setOverrides(overrides);
     this.people.setMembers(members);
     this.clock.set(clock);
@@ -326,6 +329,13 @@ export class PrivateWorld extends World {
       this.on.died?.(message);
     } else if (message.t === 'injured') {
       this.on.injured?.(message);
+    } else if (message.t === 'agents') {
+      this.agents.set(message.by, message.members);
+      this.on.agents?.(message);
+    } else if (message.t === 'agentsAt') {
+      this.agents.heard(message.at, performance.now());
+    } else if (message.t === 'agentGunshot') {
+      this.on.agentGunshot?.(message);
     } else if (message.t === 'gunshot') {
       this.on.gunshot?.(message);
     } else if (message.t === 'impact') {

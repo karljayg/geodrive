@@ -3,7 +3,8 @@ import { parcelParts } from './drops.js';
 import { TestWindows, agentOptions } from './testWindows.js';
 import { rescueCar } from './worldCars.js';
 import { spawnSpots, testToolsAllowed } from './testTools.js';
-import { AgentsView } from './agentsView.js';
+import { AgentsView, HeardAgentsView } from './agentsView.js';
+import { SEND_EVERY as AGENTS_SEND_EVERY, sameSpaceAs } from './agentsShared.js';
 import { shotWound } from './worldOps.js';
 import { GAME } from './gameConfig.js';
 import { keyListHtml } from './keyList.js';
@@ -778,6 +779,7 @@ function frame(t) {
   drawGlows(performance.now());
   if (!debug.hold && !dialogOpen && !paused) tickAnimals(foot ? foot.where() : pos, dt, t);
   if (agentsView && !debug.hold && !dialogOpen && !paused) agentsView.tick(dt, performance.now());
+  tickSharedAgents(performance.now());
   if (map && !foot && !debug.hold && !dialogOpen && !paused) {
     const driveBegan = performance.now();
     if (el('hornButton').disabled !== !!riding) el('hornButton').disabled = !!riding;
@@ -1461,7 +1463,7 @@ async function startWalking(leftCar = null) {
     (await pocketReady()).close();
     foot = new Foot({ onGetIn: () => (world.rules.ownCar ? stopFoot() : getInWorldCar(foot.carHere()?.record)), onOpenBag: () => { if (!pocket.bagOpen) pocket.toggleBag(); }, drops, onDropsChanged: () => { dropsSyncedAt = -Infinity; }, onSound: sfx, onUsed: (effect, count) => { vitals.apply(effect, count); }, hasKey: () => pocket.data.bagHas(BUILDING_KEY), hasHammer: () => pocket.data.bagHas(GAME.hammer.item), onSay: (text) => notice(text, 3000), onLocked: showLocked, onLoadCar: loadCar, onFound: (name) => pocket.collect(name), onSlept: sleepUntilMorning, roughChoices, canvas: el('foot'), origin: { lat: pos.lat, lng: pos.lng }, heading: car.heading, cars: footCars(), buildings, look, others: world.rules.people ? () => world.people.solidNow(performance.now()) : null, carsDriven: world.rules.people ? (at) => carsDrivenNear(at, performance.now()) : null, roomPeople: world.rules.people ? (building, floor) => world.peopleOnFloor(building, floor, performance.now()) : null, tiles, view: { tilt: CAMERAS[0].tilt, range: CAMERAS[0].range * FOOT_RANGE_SHARE, fov: FOV_Y, below: CAR_BELOW_CENTRE } });
     foot.burntOut = (piece) => burntStage(piece);
-    foot.roomAgents = (key, level) => agentsView?.inRoom(key, level, foot) ?? [];
+    foot.roomAgents = (key, level) => (agentsView?.inRoom(key, level, foot) ?? []).concat(heardAgentsView?.inRoom(key, level, foot) ?? []);
     foot.meatHere = () => animalBodies(foot.where(), GAME.drops.reach).map((body) => ({ label: 'Take the meat?', run: () => { collectMeat(body, false); return ''; } }));
     foot.canCook = () => [GAME.deer, GAME.chicken, GAME.rabbit].some((kind) => pocket.data.bagHas(kind.raw));
     foot.cookRaw = () => cookFromBag();
@@ -3611,20 +3613,54 @@ function drawGlows(now) {
   }
 }
 
-// Agents (agentsView.js): two who chase and shoot each other near the player, for watching how it looks. Not shared: only this browser has them.
-// Their rounds are real here: they kill animals, mark buildings in the sandbox, and hurt this player, though nobody else sees them.
+// Agents (agentsView.js): two who chase and shoot each other near the player, for watching how it looks. Their rounds are real here: they kill animals,
+// mark buildings in the sandbox, and hurt this player. In a shared world this browser runs them and the others see them move and hear their guns
+// (agentsShared.js), but a round only touches this browser's world. One set per world: whoever has them keeps them until they stop or go.
 const AGENTS_AFTER = 4000; // ms after the map appears, so the first tiles and the car go on first
 let agentsView = null;
 function startAgents() {
   if (!map || !maps3d?.Model3DElement) return notice('Agents need the map to have loaded.', 2500);
+  if (othersAgents()) return notice(`${world.nameOf(world.agents.by) || 'Someone'}'s agents are already in this world.`, 3000);
   agentsView?.stop();
   agentsView = new AgentsView({ maps3d, map, glbUrl, hooks: agentHooks, config: agentConfig });
   agentsView.start();
+  announceAgents();
   testWindows.show('agents');
 }
 function stopAgents() {
+  if (agentsView && world.rules.people) world.link.send({ t: 'agents', members: null });
   agentsView?.stop();
   agentsView = null;
+}
+// Someone else in this world is running theirs.
+const othersAgents = () => world.rules.people && world.agents.by && world.agents.by !== world.you.id;
+// Tells a shared world who this browser's agents are; the server refuses if someone else got there first.
+async function announceAgents() {
+  if (!world.rules.people || !agentsView) return;
+  const view = agentsView, answer = await world.link.ask({ t: 'agents', members: view.members() });
+  if (answer.why !== 'taken' || agentsView !== view) return;
+  stopAgents();
+  notice(`${world.nameOf(answer.by) || 'Someone'}'s agents are already in this world.`, 3000);
+  testWindows.changed('agents');
+}
+// Each frame: send this browser's agents' places a few times a second, and draw anyone else's.
+let heardAgentsView = null, agentsSentAt = -Infinity;
+function tickSharedAgents(now) {
+  if (!world.rules.people || !map) return;
+  if (agentsView && now - agentsSentAt >= AGENTS_SEND_EVERY) {
+    agentsSentAt = now;
+    if (agentsView.agents?.length) world.link.send({ t: 'agentsAt', at: agentsView.places() });
+  }
+  if (!heardAgentsView && world.agents.by) heardAgentsView = new HeardAgentsView({ maps3d, map, glbUrl, heard: world.agents });
+  heardAgentsView?.tick(foot ? foot.where() : pos, now);
+}
+// Someone else's agent fired: heard like this browser's own, softer the further off and through a wall or floor, with the flash and streak outdoors.
+function heardAgentShot({ lat, lng, endLat, endLng, sound, building, floor }) {
+  const here = foot ? foot.where() : pos, away = metresApart(here, { lat, lng }), mine = { building: foot?.walker.inside?.buildingId ?? null, floor: foot?.level ?? null };
+  if (!building) fx?.shot({ lat, lng }, { lat: endLat, lng: endLng });
+  if (away >= agentConfig.soundWithin && !sameSpaceAs({ building, floor }, mine)) return;
+  engine.preloadClip(sound);
+  engine.effect(sound, (sameSpaceAs({ building, floor }, mine) ? 1 : 0.35) * Math.min(1, 8 / Math.max(away, 1)));
 }
 // The Settings switch: off by default. Turning it on starts them now (once the map is there) and at every load; off removes them.
 function setAgentsOn(on) {
@@ -3693,6 +3729,7 @@ const agentHooks = {
   fx: () => fx,
   sound: (name, volume) => { engine.preloadClip(name); engine.effect(name, volume); },
   perf: (type, detail) => perfLog.event(type, detail),
+  fired: (shot) => { if (world.rules.people) world.link.send({ t: 'agentShot', ...shot }); },
 };
 
 // An explosion is heard only by those near it.
@@ -3893,6 +3930,12 @@ async function startPeople() {
     iDied({ lives, how, by, at });
   };
   world.on.impact = ({ sound }) => sfx(sound);
+  world.on.agentGunshot = heardAgentShot;
+  world.on.agents = ({ by, members }) => {
+    if (members && agentsView) stopAgents(); // can't happen while the server keeps one set, but two would fight over the log
+    notice(`${world.nameOf(by) || 'Someone'}'s agents ${members ? 'are in this world now' : 'have gone'}.`, 2500);
+    testWindows.changed('agents');
+  };
   world.on.gunshot = ({ lat, lng, sound, aimLat, aimLng }) => {
     engine.preloadClip(sound);
     sfx(sound);
@@ -3974,7 +4017,7 @@ async function startPeople() {
   };
   world.on.link = (state, why) => {
     if (state === 'lost') notice('Lost touch with the world. Trying to get back…', 4000);
-    else if (state === 'open') notice('Back in touch with the world.', 2500);
+    else if (state === 'open') { notice('Back in touch with the world.', 2500); announceAgents(); } // the server forgot this browser's agents when the line dropped
     else if (why === 'replaced') notice('This world is open in another tab, so this one has stopped.', 0);
     else if (why) notice('This browser can\'t get back into the world. Refresh to see why.', 0);
   };
@@ -4047,7 +4090,7 @@ async function boot() {
       foot: () => foot, settings, gearbox, saveTrip, engine, radio, map, model, ground: () => ground, match: () => match, onBridge: () => onBridge, placeCar, pressSignal,
       vitals, GAME, world, trip: () => trip, paused: () => paused, deer: () => animals, nav: () => ({ fsd, destination, route, routeIndex, signal, lane, laneNow }),
       crowdTest: async (options) => (await import('./crowdTest.js')).runCrowdTest({ maps3d, map, at: foot ? foot.where() : pos, glbUrl, log: perfLog, ...options }),
-      agents: () => agentsView, pocket: () => pocket, aim: () => ({ x: aim.x, y: aim.y, shot: lastShot, hand: aimHand, aiming }), shotTarget: () => shotTarget(), fx: () => fx,
+      agents: () => agentsView, heardAgents: () => world.agents, pocket: () => pocket, aim: () => ({ x: aim.x, y: aim.y, shot: lastShot, hand: aimHand, aiming }), shotTarget: () => shotTarget(), fx: () => fx,
     });
     if (world.rules.people && world.cars.mine()) takeSeat(world.cars.mine()); // they refreshed in a car
     else if (world.rules.startsOnFoot) await startWalking();
