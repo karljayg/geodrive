@@ -57,19 +57,22 @@ test('D walks to the right of the screen and W walks into it, whichever way the 
   }
 });
 
-test('aiming faces the scope, and backing up is half speed on foot or at a run', () => {
+test('aiming faces the scope, WASD follows the screen, and moving away from the scope is half speed', () => {
   const world = worldOf(placeWith());
   const back = walk(newWalker(0, 0, 0), world, { forward: -1, aiming: true, aimYaw: 0, walkSpeed: 4 }, 1);
   assert.ok(Math.abs(back.facing) < 0.02, 'still faces the scope');
   assert.ok(back.y < -1.9 && back.y > -2.1, `walked back ${back.y}, half of 4 m/s`);
   const ran = walk(newWalker(0, 0, 0), world, { forward: -1, aiming: true, aimYaw: 0, run: true, runSpeed: 8 }, 1);
   assert.ok(ran.y < -3.8 && ran.y > -4.2, `ran back ${ran.y}, half of 8 m/s`);
+  // Screen faces north (yaw 0), scope aimed east: W still goes up the screen, north, at full speed.
   const ahead = walk(newWalker(0, 0, 0), world, { forward: 1, aiming: true, aimYaw: Math.PI / 2, walkSpeed: 3 }, 1);
-  assert.ok(Math.abs(ahead.facing - Math.PI / 2) < 0.02, 'they face the scope, not the way they started');
-  assert.ok(ahead.x > 2.5 && Math.abs(ahead.y) < 0.2, 'ahead is where the scope looks');
-  const side = walk(newWalker(0, 0, 0), world, { strafe: 1, aiming: true, aimYaw: Math.PI / 2, walkSpeed: 3 }, 1);
-  assert.ok(Math.abs(side.facing - Math.PI / 2) < 0.02, 'strafe does not turn them off the scope');
-  assert.ok(side.y < -2.5 && Math.abs(side.x) < 0.2, 'right of an eastward aim is south');
+  assert.ok(Math.abs(ahead.facing - Math.PI / 2) < 0.02, 'they face the scope, not the way they walk');
+  assert.ok(ahead.y > 2.5 && Math.abs(ahead.x) < 0.2, `W is up the screen, not toward the scope (${ahead.x}, ${ahead.y})`);
+  const right = walk(newWalker(0, 0, 0), world, { strafe: 1, aiming: true, aimYaw: Math.PI / 2, walkSpeed: 3 }, 1);
+  assert.ok(right.x > 2.5 && Math.abs(right.y) < 0.2, 'D is screen-right, toward an eastward scope, at full speed');
+  const left = walk(newWalker(0, 0, 0), world, { strafe: -1, aiming: true, aimYaw: Math.PI / 2, walkSpeed: 4 }, 1);
+  assert.ok(Math.abs(left.facing - Math.PI / 2) < 0.02, 'A does not turn them off the scope');
+  assert.ok(left.x < -1.9 && left.x > -2.1, `A walks away from an eastward scope at half speed (${left.x})`);
 });
 
 test('a look to the right turns the bearing clockwise', () => {

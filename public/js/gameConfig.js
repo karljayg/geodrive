@@ -196,7 +196,7 @@ till: ['Cash', 'Bundle of cash'], produceStand: ['Apple', 'Banana', 'Orange', 'G
   climb: { seconds: 0.6, energy: -1, leastHeight: 0.35 }, // over furniture with F: how long, what it takes out of you, and what's too low to bother with (m)
   hammer: { item: 'Sledgehammer', width: 1.3, reach: 1, swings: 3, swingEvery: 0.7, energy: -10 }, // m wide a hole is, m from a wall it can be swung, and what a hole takes out of you
 
-  // On foot, a weapon in either hand. backPace: walking or running backward while facing the scope, as a share of that speed.
+  // On foot, a weapon in either hand. backPace: walking or running away from the scope while facing it, as a share of that speed.
   // indoorRange: of the outdoor camera distance inside, as furniture is small from there.
   // Past effectiveRangeFeet, a lined-up shot's chance halves for each further complete rangeStepFeet. feetPerMetre turns the world's metres into that.
   aim: { backPace: 0.5, indoorRange: 0.45, rangeStepFeet: 50, feetPerMetre: 3.28084 },
